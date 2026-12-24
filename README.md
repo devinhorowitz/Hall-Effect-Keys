@@ -2,9 +2,8 @@
 
 Walk, lean, crouch and jump by how far you press a key, in S.T.A.L.K.E.R. Anomaly and GAMMA.
 
-**In development, version 0.2.0.** The version before it was tried in GAMMA on a Keychron Q6 HE: walking,
-leaning and crouching worked. This one fixes what came up there and adds to it. It passes its own tests but
-has not been tried in the game yet. If you want something finished, wait for the first release.
+**In development, version 0.2.0.** Tried in GAMMA on a Keychron Q6 HE: walking, leaning, crouching and the
+wind-up jump work. Other keyboards haven't been tried yet, so please say how yours does.
 
 ## What it does
 
@@ -30,7 +29,7 @@ nothing.
 
 | Keyboard | Letters and depth together | Tried in the game |
 |---|---|---|
-| Keychron Q6 HE | yes | yes, version 0.1.0 |
+| Keychron Q6 HE | yes | yes, version 0.2.0 |
 
 Please [send a keyboard report](https://github.com/devinhorowitz/Hall-Effect-Keys/issues/new?template=keyboard.yml),
 whatever the result.

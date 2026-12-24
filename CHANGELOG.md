@@ -2,7 +2,7 @@
 
 ## 0.2.0 — 2026-12-24
 
-**Not tried in the game yet.** 0.1.0 was, on a Keychron Q6 HE.
+Tried in GAMMA on a Keychron Q6 HE.
 
 - **Your keys on the screen**, filled as far as you press them, with your real speed. They are there as soon as
   the mod is installed, so you can try out your keyboard at once, and one switch turns them off. Marks show where
