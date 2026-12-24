@@ -1,0 +1,33 @@
+name: Keyboard report
+description: Tell others whether your keyboard sends letters and key depth at the same time.
+title: "Keyboard: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Download this repository, open `key-check.html` in Chrome or Edge and follow it. It takes about a minute.
+        A keyboard that doesn't work is worth a report too.
+  - type: input
+    id: keyboard
+    attributes:
+      label: Keyboard
+      description: Brand and model, and the firmware version if you know it.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Result
+      description: Press "Copy the result" at the end of the check and paste it here.
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: Settings
+      description: What you set in the keyboard's software, so others can do the same.
+  - type: textarea
+    id: game
+    attributes:
+      label: In the game
+      description: If you tried the mod, how did walking, leaning and crouching go?

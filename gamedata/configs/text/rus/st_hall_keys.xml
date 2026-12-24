@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+	<string id="ui_mcm_menu_hall_keys">
+		<text>Hall Effect Keys</text>
+	</string>
+	<string id="ui_mcm_menu_hall_keys_main">
+		<text>Ходьба, наклон, присед</text>
+	</string>
+	<string id="ui_mcm_menu_hall_keys_xinput">
+		<text>Режим контроллера Xbox</text>
+	</string>
+	<string id="ui_mcm_hall_keys_about">
+		<text>От глубины нажатия клавиши зависит, как быстро вы идёте, как сильно наклоняетесь и как низко приседаете. Для этого нужна клавиатура, которая сообщает глубину нажатия. Клавиша, которая её не сообщает, работает как обычно.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_full">
+		<text>Считать нажатой до упора с (%)</text>
+	</string>
+	<string id="ui_mcm_hall_keys_full_desc">
+		<text>Нажатая настолько клавиша считается нажатой до упора: чтобы бежать, полностью наклониться или присесть, не нужно давить изо всех сил.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_show">
+		<text>Показывать значения на экране</text>
+	</string>
+	<string id="ui_mcm_hall_keys_show_desc">
+		<text>Для проверки. Глубина нажатия каждой клавиши от 0 до 100: вперёд, назад, влево, вправо, наклон влево, наклон вправо, присед. Затем скорость относительно бега и высота глаз над обычным приседом.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_walk_heading">
+		<text>Ходьба</text>
+	</string>
+	<string id="ui_mcm_hall_keys_walk_on">
+		<text>Скорость зависит от нажатия</text>
+	</string>
+	<string id="ui_mcm_hall_keys_walk_on_desc">
+		<text>При лёгком нажатии вы идёте медленно, при более глубоком быстрее, затем бежите. Спринт и лестницы работают как обычно.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_walk_until">
+		<text>Идти шагом до (%)</text>
+	</string>
+	<string id="ui_mcm_hall_keys_walk_until_desc">
+		<text>Пока клавиша нажата меньше этого, вы идёте шагом, а если глубже, бежите.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_walk_slowest">
+		<text>Самый медленный шаг (%)</text>
+	</string>
+	<string id="ui_mcm_hall_keys_walk_slowest_desc">
+		<text>Скорость при самом лёгком нажатии относительно обычного шага.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_run_slowest">
+		<text>Самый медленный бег (%)</text>
+	</string>
+	<string id="ui_mcm_hall_keys_run_slowest_desc">
+		<text>Скорость, с которой начинается бег, относительно обычного бега. 42 примерно равно скорости шага.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_walk_quiet">
+		<text>Лёгкое нажатие делает шаги тихими</text>
+	</string>
+	<string id="ui_mcm_hall_keys_walk_quiet_desc">
+		<text>Игра считает лёгкое нажатие ходьбой, и шаги звучат так же тихо, как с клавишей ходьбы. Если такой клавиши у вас нет, мод на время игры назначает этому действию скрытую. Выключено: вы идёте так же медленно, но шумите как при беге.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_lean_heading">
+		<text>Наклон</text>
+	</string>
+	<string id="ui_mcm_hall_keys_lean_on">
+		<text>Угол зависит от нажатия</text>
+	</string>
+	<string id="ui_mcm_hall_keys_lean_on_desc">
+		<text>Чем глубже нажата клавиша, тем сильнее вы наклоняетесь.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_lean_least">
+		<text>Самый слабый наклон (%)</text>
+	</string>
+	<string id="ui_mcm_hall_keys_lean_least_desc">
+		<text>Угол при самом лёгком нажатии относительно полного наклона.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_crouch_heading">
+		<text>Присед</text>
+	</string>
+	<string id="ui_mcm_hall_keys_crouch_on">
+		<text>Высота зависит от нажатия</text>
+	</string>
+	<string id="ui_mcm_hall_keys_crouch_on_desc">
+		<text>При лёгком нажатии вы приседаете чуть-чуть, при более глубоком ниже. Если присед включается одним нажатием, высота сохраняется. Меняется только обзор: для игры ваш рост такой же, как в обычном приседе.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_crouch_light">
+		<text>Лёгкое нажатие: выше на (см)</text>
+	</string>
+	<string id="ui_mcm_hall_keys_crouch_light_desc">
+		<text>Насколько глаза выше обычного приседа при самом лёгком нажатии. Под низким потолком они остаются ниже.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_crouch_full">
+		<text>Полное нажатие: ниже на (см)</text>
+	</string>
+	<string id="ui_mcm_hall_keys_crouch_full_desc">
+		<text>Насколько глаза ниже обычного приседа при полном нажатии. 0 означает обычный присед.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_xinput_about">
+		<text>Для клавиатур, которые работают как контроллер Xbox и при этом продолжают печатать. Назначьте клавиши в программе клавиатуры на указанные ниже элементы или выберите здесь те, на которые они назначены.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_pad">
+		<text>Контроллер</text>
+	</string>
+	<string id="ui_mcm_hall_keys_pad_desc">
+		<text>Каким контроллером является клавиатура. В автоматическом режиме мод находит её сам.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_forward">
+		<text>Вперёд</text>
+	</string>
+	<string id="ui_mcm_hall_keys_back">
+		<text>Назад</text>
+	</string>
+	<string id="ui_mcm_hall_keys_left">
+		<text>Влево</text>
+	</string>
+	<string id="ui_mcm_hall_keys_right">
+		<text>Вправо</text>
+	</string>
+	<string id="ui_mcm_hall_keys_lean_left">
+		<text>Наклон влево</text>
+	</string>
+	<string id="ui_mcm_hall_keys_lean_right">
+		<text>Наклон вправо</text>
+	</string>
+	<string id="ui_mcm_hall_keys_crouch">
+		<text>Присед</text>
+	</string>
+	<string id="ui_mcm_lst_hall_keys_pad_auto">
+		<text>Автоматически</text>
+	</string>
+	<string id="ui_mcm_lst_hall_keys_pad_1">
+		<text>Контроллер 1</text>
+	</string>
+	<string id="ui_mcm_lst_hall_keys_pad_2">
+		<text>Контроллер 2</text>
+	</string>
+	<string id="ui_mcm_lst_hall_keys_pad_3">
+		<text>Контроллер 3</text>
+	</string>
+	<string id="ui_mcm_lst_hall_keys_pad_4">
+		<text>Контроллер 4</text>
+	</string>
+	<string id="ui_mcm_lst_hall_keys_none">
+		<text>Нет</text>
+	</string>
+	<string id="ui_mcm_lst_hall_keys_ls_up">
+		<text>Левый стик вверх</text>
+	</string>
+	<string id="ui_mcm_lst_hall_keys_ls_down">
+		<text>Левый стик вниз</text>
+	</string>
+	<string id="ui_mcm_lst_hall_keys_ls_left">
+		<text>Левый стик влево</text>
+	</string>
+	<string id="ui_mcm_lst_hall_keys_ls_right">
+		<text>Левый стик вправо</text>
+	</string>
+	<string id="ui_mcm_lst_hall_keys_rs_up">
+		<text>Правый стик вверх</text>
+	</string>
+	<string id="ui_mcm_lst_hall_keys_rs_down">
+		<text>Правый стик вниз</text>
+	</string>
+	<string id="ui_mcm_lst_hall_keys_rs_left">
+		<text>Правый стик влево</text>
+	</string>
+	<string id="ui_mcm_lst_hall_keys_rs_right">
+		<text>Правый стик вправо</text>
+	</string>
+	<string id="ui_mcm_lst_hall_keys_lt">
+		<text>Левый триггер</text>
+	</string>
+	<string id="ui_mcm_lst_hall_keys_rt">
+		<text>Правый триггер</text>
+	</string>
+	<string id="st_hall_keys_none">
+		<text>Hall Effect Keys: клавиатура с глубиной нажатия не найдена</text>
+	</string>
+	<string id="st_hall_keys_values">
+		<text>ход %s %s %s %s  наклон %s %s  присед %s  скорость %s%%  глаза %s см</text>
+	</string>
+</string_table>

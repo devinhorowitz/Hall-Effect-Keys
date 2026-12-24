@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Nothing may be loaded or sent: the browser blocks every connection this page could try. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Hall effect key check</title>
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#fff,#131417);--ink:light-dark(#16181d,#f0f0f1);--soft:light-dark(#5a5e68,#a5a8b0);
+  --line:light-dark(#d9dbe0,#34373e);--case:#23262d;--cap:#f1f1ef;--cap-ink:#1b1d22;
+  --depth:#e0313a;--letter:#2f6fed;--good:light-dark(#176b3a,#6fd39a);--bad:light-dark(#a8232b,#ff8f95)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+main{max-width:1080px;margin:0 auto;padding:clamp(20px,4vw,44px) max(4vw,16px)}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.1;font-weight:650;margin:0 0 10px}
+h2{font-size:clamp(22px,3vw,30px);line-height:1.2;font-weight:650;margin:0 0 8px}
+h3{font-size:18px;margin:32px 0 6px}
+p{margin:0 0 10px;max-width:68ch}
+a{color:inherit}
+small,.soft{color:var(--soft);font-size:14px}
+
+/* the test itself: what to do on the left, the seven keys on the right */
+.stage{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:center;
+  background:var(--case);color:#f4f4f5;border-radius:18px;padding:clamp(18px,3vw,34px);margin:22px 0 14px}
+.say{min-height:230px;display:flex;flex-direction:column;justify-content:center}
+.say .count{color:#b9bcc4;margin:0 0 6px}
+.say .big{font-size:clamp(22px,2.6vw,30px);line-height:1.2;font-weight:600;margin:0 0 10px}
+.say .hint{color:#ffd0a6;min-height:3em;margin:0 0 12px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin:14px 0 0;font-size:14px;color:#c9ccd3}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;margin-right:7px;vertical-align:-1px;background:var(--depth);border-radius:3px}
+.legend span+span::before{background:var(--letter);border-radius:50%}
+.keys{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.cap{position:relative;grid-column:span 2;height:clamp(74px,10vw,104px);overflow:hidden;border-radius:12px;
+  background:var(--cap);color:var(--cap-ink);box-shadow:inset 0 -5px 0 #cfcfca,0 3px 0 #101216}
+.cap.wide{grid-column:span 3;height:clamp(58px,7.5vw,78px)}
+.cap .fill{position:absolute;inset:auto 0 0 0;height:0;background:var(--depth)}
+.cap b{position:absolute;left:12px;top:8px;font-size:22px;font-weight:650}
+.cap i{position:absolute;left:10px;bottom:12px;padding:1px 7px;border-radius:6px;background:#1b1d22;color:#fff;font-style:normal;font-size:13px}
+.cap i:empty{display:none}
+.cap em{position:absolute;right:12px;top:14px;width:14px;height:14px;border-radius:50%;background:#c3c3bd}
+.cap.on em{background:var(--letter);box-shadow:0 0 0 4px #2f6fed44}
+.cap.now{outline:3px solid #fff;outline-offset:3px}
+
+button,.button{font:inherit;font-weight:600;min-height:44px;padding:9px 20px;border-radius:10px;border:1px solid transparent;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+.main{background:var(--letter);color:#fff}
+.plain{background:transparent;color:inherit;border-color:currentColor}
+:focus-visible{outline:3px solid var(--letter);outline-offset:3px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+input{font:inherit;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);flex:1 1 260px;max-width:420px}
+
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;margin:14px 0 0}
+th,td{text-align:left;padding:9px 14px 9px 0;border-top:1px solid var(--line);vertical-align:middle}
+thead th{border:0;color:var(--soft);font-weight:500;font-size:14px}
+tbody th{white-space:nowrap}
+td svg{display:block;width:190px;height:46px}
+.good{color:var(--good);font-weight:600}.bad{color:var(--bad);font-weight:600}
+@media(max-width:720px){.stage{grid-template-columns:minmax(0,1fr)}.say{min-height:0}table{min-width:700px}td svg{width:120px}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Hall effect key check</h1>
+  <p>Can your keyboard send a key's letter and its depth at the same time? Press seven keys, one after
+  the other, and see. It takes about a minute.</p>
+  <p class="soft">First turn on your keyboard's game controller mode, with the keys W, A, S, D, Q, E and Left
+  Ctrl on sticks or triggers, and let the keys keep typing.</p>
+
+  <section class="stage">
+    <div class="say">
+      <p class="count" id="count">Seven keys</p>
+      <p class="big" id="say" aria-live="polite">Press Start, then follow along.</p>
+      <p class="hint" id="hint" aria-live="polite"></p>
+      <div class="row">
+        <button class="main" id="start">Start</button>
+        <button class="plain" id="skip" hidden>Skip</button>
+      </div>
+      <p class="legend"><span>how far down the key is</span><span>its letter has arrived</span></p>
+    </div>
+    <div class="keys" id="keys"></div>
+  </section>
+
+  <section id="results" style="margin-top:26px" hidden>
+    <h2 id="verdict"></h2>
+    <p id="advice"></p>
+    <div class="scroll"><table>
+      <thead><tr><th>Key</th><th>Your press</th><th>Letter</th><th>Depth</th><th>Result</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <h3>Send it in</h3>
+    <p>Results from other keyboards help. Name yours, copy the text and paste it into a report.</p>
+    <div class="row">
+      <input id="name" placeholder="Keyboard, for example Keychron Q6 HE" aria-label="Name of your keyboard" maxlength="80">
+      <button class="main" id="copy">Copy the result</button>
+      <a class="button plain" href="https://github.com/devinhorowitz/Hall-Effect-Keys/issues/new?template=keyboard.yml" target="_blank" rel="noreferrer">Open a report</a>
+    </div>
+  </section>
+
+  <p class="soft" style="margin-top:28px">This page looks at W, A, S, D, Q, E, Left Ctrl and game controllers, only during the
+  test and only while it is in front. It ignores every other key, saves nothing and sends nothing.</p>
+</main>
+
+<script>
+'use strict';
+{
+// ---------------------------------------------------------------- the seven keys, by their place on a US keyboard
+const KEYS = [
+  { code: 'KeyW', name: 'W', use: 'forward' },
+  { code: 'KeyA', name: 'A', use: 'left' },
+  { code: 'KeyS', name: 'S', use: 'back' },
+  { code: 'KeyD', name: 'D', use: 'right' },
+  { code: 'KeyQ', name: 'Q', use: 'lean left' },
+  { code: 'KeyE', name: 'E', use: 'lean right' },
+  { code: 'ControlLeft', name: 'Left Ctrl', use: 'crouch' },
+];
+const LAYOUT = ['KeyQ', 'KeyW', 'KeyE', 'KeyA', 'KeyS', 'KeyD', 'ControlLeft'];
+const keyOf = code => KEYS.find(k => k.code === code);
+const W = keyOf('KeyW'), D = keyOf('KeyD');
+
+const QUIET_MS = 300;       // a press is over once everything has been still this long
+const GIVE_UP_MS = 12000;   // no press at all: go on to the next key
+const MOVED = 0.15;         // a control has to move this far to count as the key's own
+const LATE = 0.4;           // a letter that comes deeper than this comes late
+
+const $ = id => document.getElementById(id);
+const percent = x => Math.round(x * 100) + '%';
+
+// ---------------------------------------------------------------- the keycaps
+const caps = {};
+for (const code of LAYOUT) {
+  const cap = document.createElement('div');
+  cap.className = code === 'ControlLeft' ? 'cap wide' : 'cap';
+  cap.innerHTML = '<div class="fill"></div><b></b><i></i><em></em>';
+  cap.querySelector('b').textContent = keyOf(code).name;
+  $('keys').append(cap);
+  caps[code] = cap;
+}
+function show(code, depth) {
+  caps[code].querySelector('.fill').style.height = percent(depth);
+  caps[code].querySelector('i').textContent = depth > 0.02 ? percent(depth) : '';
+}
+
+// ---------------------------------------------------------------- game controllers
+// Every stick axis and button of every controller, by name. A standard layout has names for them.
+const AXES = [['left stick left', 'left stick right'], ['left stick up', 'left stick down'],
+  ['right stick left', 'right stick right'], ['right stick up', 'right stick down']];
+const BUTTONS = { 6: 'left trigger', 7: 'right trigger' };
+const pads = new Map();
+
+function controls() {
+  const now = new Map();
+  for (const pad of navigator.getGamepads ? navigator.getGamepads() : []) {
+    if (!pad || !pad.connected) continue;
+    pads.set(pad.index, { id: pad.id, standard: pad.mapping === 'standard' });
+    pad.axes.forEach((v, i) => now.set(pad.index + ' axis ' + i, v));
+    pad.buttons.forEach((b, i) => now.set(pad.index + ' button ' + i, b.value));
+  }
+  return now;
+}
+function nameOf(control) {
+  const [pad, kind, i] = control.id.split(' ');
+  if (!pads.get(+pad).standard) return kind + ' ' + i + (control.sign < 0 ? ' down' : ' up');
+  if (kind === 'axis') return AXES[i] ? AXES[i][control.sign < 0 ? 0 : 1] : 'axis ' + i;
+  return BUTTONS[i] || 'button ' + i;
+}
+// how far a control is from rest, 0 to 1, in the direction of its sign
+function depthOf(control, values) {
+  const rest = run.rest.get(control.id) ?? 0, v = values.get(control.id) ?? rest;
+  const room = control.sign < 0 ? rest + 1 : 1 - rest;
+  return Math.min(1, Math.max(0, (v - rest) * control.sign / (room || 1)));
+}
+function furthest(values) {
+  let best = null;
+  for (const [id, v] of values) {
+    const sign = v < (run.rest.get(id) ?? 0) ? -1 : 1, depth = depthOf({ id, sign }, values);
+    if (!best || depth > best.depth) best = { id, sign, depth };
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------- the guided test
+// Step 0 wakes the controller: a browser shows one only after a firm press.
+const STEPS = [{ wake: true, keys: [W] }, ...KEYS.map(k => ({ keys: [k] })), { keys: [W, D] }];
+const down = new Set();     // the letters that are down now
+let run = null, results = {}, timer = 0;
+
+// With a hint, the same step starts over, once every key is up again.
+function begin(i, hint = '') {
+  const step = STEPS[i], names = step.keys.map(k => k.name).join(' and '), again = hint && run, t = performance.now();
+  run = { i, step, rest: again ? run.rest : i > 0 ? controls() : new Map(), samples: [], letters: [],
+    last: new Map(), still: new Map(), began: t, moved: t, started: false, waiting: !!again, tries: again ? run.tries + 1 : 0 };
+  $('count').textContent = step.wake ? 'First, wake the controller' : step.keys.length > 1 ? 'Last, two keys at once' : 'Key ' + i + ' of ' + KEYS.length;
+  $('say').textContent = step.wake ? 'Press W all the way down, then let go.'
+    : step.keys.length > 1 ? 'Press W and D together, all the way down. Then let go.'
+    : 'Press ' + names + ' slowly, all the way down. Hold it for a moment, then let go.';
+  $('hint').textContent = hint;
+  $('skip').textContent = step.wake ? 'Go on without a controller' : 'Skip ' + names;
+  for (const code in caps) caps[code].classList.toggle('now', step.keys.some(k => k.code === code));
+}
+
+function poll() {
+  const t = performance.now(), values = controls();
+  const differs = (from, by) => [...values].some(([id, v]) => Math.abs(v - (from.get(id) ?? 0)) > by);
+  if (differs(run.last, 0.004)) { run.last = values; run.samples.push({ t, values }); }
+  if (differs(run.still, 0.04)) { run.still = values; run.moved = t; }      // a stick that trembles counts as still
+
+  const most = furthest(values), depth = most ? most.depth : 0;
+  for (const k of run.step.keys) {
+    const known = results[k.code]?.control;
+    show(k.code, known ? depthOf(known, values) : depth);
+  }
+
+  // a controller without a standard layout may rest anywhere, so on the first press only stillness counts for it
+  const wild = run.step.wake && [...pads.values()].some(p => !p.standard);
+  const quiet = !down.size && t - run.moved > QUIET_MS && (depth < 0.1 || wild);
+  if (run.waiting) {
+    if (!down.size && depth < 0.1) Object.assign(run, { waiting: false, samples: [], letters: [], began: t });
+    return;
+  }
+  if (down.size || depth > 0.1) run.started = true;
+  if (run.step.wake) {
+    if (run.started && quiet && values.size) begin(1);
+    else if (run.started && quiet) $('hint').textContent = 'The letter arrives, but no controller yet. Is its game controller mode on? Press W again, or go on without.';
+    else if (!run.started && t - run.began > 6000) $('hint').textContent = 'Nothing seen yet. Click on this page once, then press W.';
+    return;
+  }
+  if (run.started && quiet) finish();
+  else if (!run.started && t - run.began > GIVE_UP_MS) finish();
+}
+
+function onKey(e) {
+  const key = keyOf(e.code);
+  if (!run || !key) return;                       // every other key is ignored
+  e.preventDefault();
+  if (e.repeat) return;
+  const isDown = e.type === 'keydown', t = performance.now();
+  if (isDown) down.add(key.code); else down.delete(key.code);
+  caps[key.code].classList.toggle('on', isDown);
+  run.moved = t;
+  run.letters.push({ t, code: key.code, down: isDown });
+  if (isDown && !run.waiting && !run.step.wake && !run.step.keys.includes(key) && run.tries < 3) {
+    begin(run.i, 'That was ' + key.name + '. This one is ' + run.step.keys.map(k => k.name).join(' and ') + '.');
+  }
+}
+
+function finish() {
+  const { step, samples, letters } = run;
+  if (step.keys.length > 1) return finishPair();
+  const key = step.keys[0], mine = letters.filter(l => l.code === key.code), first = mine.find(l => l.down);
+  let control = null;
+  for (const s of samples) {
+    const f = furthest(s.values);
+    if (f && f.depth > MOVED && (!control || f.depth > control.depth)) control = f;
+  }
+  const curve = control ? samples.map(s => [s.t, depthOf(control, s.values)]) : [];
+  const levels = new Set(curve.map(p => p[1].toFixed(4)).filter(v => v > 0.01 && v < 0.99));
+  let at = null;
+  if (control && first) {
+    at = 0;
+    for (const [t, depth] of curve) if (t <= first.t) at = depth;
+  }
+  results[key.code] = { control, letter: !!first, at, peak: control ? control.depth : 0, levels: levels.size,
+    presses: mine.filter(l => l.down).length, curve, mine, end: performance.now() };
+  next();
+}
+function finishPair() {
+  const both = STEPS[run.i].keys, known = both.map(k => results[k.code]?.control);
+  const on = new Set(); let together = false, best = [0, 0];
+  for (const l of run.letters) {
+    if (l.down) on.add(l.code); else on.delete(l.code);
+    if (both.every(k => on.has(k.code))) together = true;
+  }
+  if (known.every(Boolean)) for (const s of run.samples) {
+    const d = known.map(c => depthOf(c, s.values));
+    if (Math.min(...d) > Math.min(...best)) best = d;
+  }
+  if (run.started && !together && Math.min(...best) < MOVED && run.tries < 2) return begin(run.i, 'Both at the same time, please.');
+  results.pair = { together, best };
+  next();
+}
+function next() {
+  for (const code in caps) show(code, 0);
+  if (run.i + 1 < STEPS.length) begin(run.i + 1); else stop();
+}
+
+function start() {
+  results = {}; pads.clear(); down.clear();
+  $('results').hidden = true; $('start').hidden = true; $('skip').hidden = false;
+  begin(0);
+  clearInterval(timer);
+  timer = setInterval(() => { if (run) poll(); }, 4);
+}
+function stop() {
+  clearInterval(timer);
+  run = null; down.clear();
+  for (const code in caps) { caps[code].classList.remove('now', 'on'); show(code, 0); }
+  $('count').textContent = 'Done'; $('say').textContent = 'The result is below.'; $('hint').textContent = '';
+  $('skip').hidden = true; $('start').hidden = false; $('start').textContent = 'Test again';
+  judge();
+}
+
+// ---------------------------------------------------------------- the result
+function kindOf(r) { return r.control ? (r.letter ? 'both' : 'depth') : r.letter ? 'letter' : 'none'; }
+const SAYS = { both: 'Both arrive', depth: 'Only the depth', letter: 'Only the letter', none: 'Nothing seen' };
+
+function judge() {
+  const kinds = KEYS.map(k => kindOf(results[k.code])), all = kind => kinds.every(x => x === kind);
+  const list = kind => KEYS.filter((k, i) => kinds[i] === kind).map(k => k.name).join(', ');
+  const late = KEYS.filter(k => results[k.code].at > LATE);
+  const same = KEYS.filter((k, i) => KEYS.some((o, j) => j < i && results[k.code].control && results[o.code].control
+    && results[k.code].control.id === results[o.code].control.id && results[k.code].control.sign === results[o.code].control.sign));
+  let verdict, advice = [];
+  if (all('both')) {
+    verdict = 'Ready: letter and depth arrive together on all seven keys.';
+  } else if (kinds.every(x => x === 'letter' || x === 'none')) {
+    verdict = 'Only letters arrive. No depth yet.';
+    advice.push(pads.size ? 'A controller is there, but these keys do not move it. Put them on its sticks and triggers in your keyboard\'s software.'
+      : 'No game controller was seen. Turn on your keyboard\'s game controller mode, and the profile that uses it.');
+  } else if (kinds.every(x => x === 'depth' || x === 'none')) {
+    verdict = 'Only depth arrives. The letters stop.';
+    advice.push('Look for a setting that lets the keys type while they act as a controller. On a Keychron it is "Enable or disable keyboard keys".');
+  } else {
+    verdict = 'Almost: some keys are missing something.';
+    if (list('letter')) advice.push('No depth from ' + list('letter') + ': put them on a stick or trigger too.');
+    if (list('depth')) advice.push('No letter from ' + list('depth') + ': let them type as well.');
+    if (list('none')) advice.push('Nothing at all from ' + list('none') + '.');
+  }
+  if (late.length) advice.push('The letter comes late on ' + late.map(k => k.name).join(', ')
+    + '. Set these keys to act after about half a millimeter, so the game notices a light press.');
+  if (same.length) advice.push(same.map(k => k.name).join(', ') + ' moves the same control as another key. Give each key its own.');
+  if (results.pair && !results.pair.together && all('both')) advice.push('W and D were not seen together, so walking diagonally is still open.');
+  $('verdict').textContent = verdict;
+  $('advice').textContent = advice.join(' ');
+
+  $('rows').replaceChildren(...KEYS.map(k => {
+    const r = results[k.code], kind = kindOf(r), tr = document.createElement('tr');
+    const cell = (tag, what, cls) => {
+      const c = document.createElement(tag);
+      if (what instanceof Node) c.append(what); else c.textContent = what;
+      if (cls) c.className = cls;
+      tr.append(c);
+    };
+    cell('th', k.name + ', ' + k.use);
+    cell('td', draw(r));
+    cell('td', letterText(r));
+    cell('td', depthText(r));
+    cell('td', SAYS[kind], kind === 'both' ? 'good' : 'bad');
+    return tr;
+  }));
+  $('results').hidden = false;
+  $('verdict').scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+}
+function letterText(r) {
+  if (!r.letter) return 'none';
+  return (r.at === null ? 'arrived' : 'at ' + percent(r.at) + ' of the way') + (r.presses > 1 ? ', ' + r.presses + ' times' : '');
+}
+function depthText(r) {
+  return r.control ? nameOf(r.control) + ', up to ' + percent(r.peak) + ' in ' + r.levels + ' steps' : 'none';
+}
+// one press over time: the depth as a red hill, the letter as a blue bar under it
+function draw(r) {
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), w = 190, h = 34;
+  svg.setAttribute('viewBox', '0 0 190 46');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', 'Depth and letter over time');
+  const times = [...r.curve.filter(p => p[1] > 0).map(p => p[0]), ...r.mine.map(l => l.t)];
+  if (!times.length) return svg;
+  const t0 = Math.min(...times) - 60, t1 = Math.max(...times) + 60, x = t => ((t - t0) / (t1 - t0) * w).toFixed(1);
+  const add = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const a in attrs) e.setAttribute(a, attrs[a]); svg.append(e); };
+  let path = 'M0 ' + h, y = h;
+  for (const [t, depth] of r.curve) if (t >= t0 && t <= t1) { path += 'H' + x(t); y = (h - depth * (h - 2)).toFixed(1); path += 'V' + y; }
+  add('path', { d: path + 'H' + w + 'V' + h + 'Z', fill: 'var(--depth)' });
+  add('rect', { x: 0, y: h + 4, width: w, height: 7, rx: 3, fill: 'var(--line)' });
+  let on = null;
+  for (const l of r.mine) {
+    if (l.down) on = l.t;
+    else if (on !== null) { add('rect', { x: x(on), y: h + 4, width: Math.max(1, x(l.t) - x(on)), height: 7, rx: 3, fill: 'var(--letter)' }); on = null; }
+  }
+  return svg;
+}
+function browser() {
+  const m = navigator.userAgent.match(/(Edg|Firefox|Chrome)\/(\d+)/g) || ['unknown'];
+  return m[m.length - 1].replace('Edg/', 'Edge ').replace('/', ' ');
+}
+function report() {
+  const seen = [...pads.values()].map(p => p.id + (p.standard ? '' : ' (no standard layout)'));
+  const lines = ['Hall effect key check 1', 'Keyboard: ' + ($('name').value.trim() || 'not named'),
+    'Controller: ' + (seen.join('; ') || 'none seen'), 'Browser: ' + browser(), $('verdict').textContent];
+  for (const k of KEYS) {
+    const r = results[k.code];
+    lines.push(k.name + ': ' + SAYS[kindOf(r)].toLowerCase() + '. Letter: ' + letterText(r) + '. Depth: ' + depthText(r) + '.');
+  }
+  if (results.pair) lines.push('W and D together: letters ' + (results.pair.together ? 'yes' : 'no') + ', depths ' + results.pair.best.map(percent).join(' and ') + '.');
+  return lines.join('\n');
+}
+
+// ---------------------------------------------------------------- buttons and keys
+$('start').onclick = e => { e.currentTarget.blur(); start(); };
+$('skip').onclick = e => {
+  e.currentTarget.blur();
+  if (!run) return;
+  if (run.step.wake) begin(1); else finish();
+};
+$('copy').onclick = async () => {
+  const text = report();
+  try { await navigator.clipboard.writeText(text); }
+  catch {                                          // older browsers, or a page that may not touch the clipboard
+    const area = document.createElement('textarea');
+    area.value = text; document.body.append(area); area.select(); document.execCommand('copy'); area.remove();
+  }
+  $('copy').textContent = 'Copied';
+  setTimeout(() => $('copy').textContent = 'Copy the result', 2000);
+};
+addEventListener('keydown', onKey);
+addEventListener('keyup', onKey);
+addEventListener('blur', () => {
+  if (!run) return;
+  down.clear();
+  for (const code in caps) caps[code].classList.remove('on');
+  begin(run.i, 'The page was not in front. Click on it, then press again.');
+});
+addEventListener('beforeunload', e => { if (run) e.preventDefault(); });   // Ctrl and W together would close the tab
+}
+</script>
+</body>
+</html>

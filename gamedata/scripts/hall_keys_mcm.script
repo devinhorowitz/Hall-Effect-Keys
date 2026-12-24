@@ -1,0 +1,35 @@
+-- The options of Hall Effect Keys that hold for every keyboard. What one way of reading a keyboard
+-- needs is on a page of its own, in that reader's file.
+
+function on_mcm_load()
+    local D = hall_keys and hall_keys.DEFAULTS
+    if not D then return end
+    local function check(id)
+        return { id = id, type = "check", val = 1, def = D[id], hint = "hall_keys_" .. id }
+    end
+    local function slider(id, from, to)
+        return { id = id, type = "track", val = 2, def = D[id], min = from, max = to, step = 1, hint = "hall_keys_" .. id }
+    end
+    local function heading(id)
+        return { id = id .. "_heading", type = "title", text = "ui_mcm_hall_keys_" .. id .. "_heading", align = "l", clr = { 255, 200, 175, 75 } }
+    end
+    return { id = "main", sh = true, text = "ui_mcm_menu_hall_keys_main", gr = {
+        { id = "title", type = "slide", link = "ui_options_slider_player", text = "ui_mcm_menu_hall_keys", size = { 512, 50 }, spacing = 20 },
+        { id = "about", type = "desc", text = "ui_mcm_hall_keys_about" },
+        slider("full", 50, 100),
+        check("show"),
+        heading("walk"),
+        check("walk_on"),
+        slider("walk_until", 20, 90),
+        slider("walk_slowest", 20, 100),
+        slider("run_slowest", 42, 100),
+        check("walk_quiet"),
+        heading("lean"),
+        check("lean_on"),
+        slider("lean_least", 0, 100),
+        heading("crouch"),
+        check("crouch_on"),
+        slider("crouch_light", 0, 35),
+        slider("crouch_full", 0, 60),
+    } }, "hall_keys"
+end

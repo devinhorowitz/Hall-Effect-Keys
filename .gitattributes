@@ -1,0 +1,2 @@
+# Keep every file as it is: the texts are Windows-1251, and the tests look for exact lines.
+* -text

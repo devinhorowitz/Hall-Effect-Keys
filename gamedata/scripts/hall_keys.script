@@ -1,0 +1,440 @@
+--[[
+    Hall Effect Keys: walk, lean and crouch by how far a key is pressed.
+    https://github.com/devinhorowitz/Hall-Effect-Keys
+
+    The letters stay in charge. The game moves, leans and crouches because a key is down, as it
+    always did; this script only adds how far it is down, and only while it is. A key that sends no
+    depth counts as pressed all the way.
+
+    Where the depth comes from is up to the readers, one file for each way of reading a keyboard
+    (hall_keys_xinput_mcm.script reads Xbox controllers). docs/ADD-A-KEYBOARD.md shows how to write
+    one; nothing in this file has to change for it.
+]]
+
+VERSION = "0.1.0"
+
+DEFAULTS = {                    -- the options page takes them from here
+    full = 85,                  -- % of the way down that counts as all the way
+    show = false,
+    walk_on = true,
+    walk_until = 55,            -- % of the way down: walk below, run above
+    walk_slowest = 50,          -- % of the game's walking speed at the lightest press
+    run_slowest = 60,           -- % of the game's running speed just above the line
+    walk_quiet = true,          -- a light press walks for the game too, so it is quiet
+    lean_on = true,
+    lean_least = 15,            -- % of the game's lean at the lightest press
+    crouch_on = true,
+    crouch_light = 25,          -- cm above the game's crouch at the lightest press
+    crouch_full = 0,            -- cm below the game's crouch at a full press
+}
+
+local START = 0.1               -- the depth at which every range begins: about where the letter comes
+local GAP = 0.05                -- running turns back into walking this far below the line ...
+local SETTLE_MS = 100           -- ... and only after this long, so a key on its way up doesn't count
+local LATE_MS = 150             -- depth and letter may miss each other by this much
+local CROUCHED_SLOWEST = 0.4    -- speed at the lightest press while crouched
+local TAIL_MS = 60              -- letting go is not a light press: twice this long, the deepest point counts
+local SEARCH_MS = 2000          -- no keyboard found: look again after this long
+
+local HIDDEN_KEY, HIDDEN_NAME = 1077, "kCUSTOM77"   -- a key the game knows and no keyboard has
+local EYE_BOX = 3               -- the player's spare box, see configs/mod_system_hall_keys.ltx
+
+-- mods that set lean and crouch themselves; beside one of them, both are left to it
+local OTHERS = { "dlac", "dynamic_leans_and_crouch" }
+
+-- the player's state, as level.actor_moving_state() gives it (actor_move_states in _g.script)
+local CROUCH, WALK, CLIMB, SPRINT, LOOKOUT = 16, 32, 2048, 4096, 24576
+
+local abs, floor, max, min = math.abs, math.floor, math.max, math.min
+local function has(state, flag) return bit_and(state, flag) ~= 0 end
+local function ramp(d, from, to) return max(0, min(1, (d - from) / (to - from))) end
+
+local s                         -- the settings in use; nil while no player is in the game
+local off = false               -- after an error: the game's own way from then on
+local frame = 0                 -- counts the player's updates; the keys come in between
+
+---------------------------------------------------------------- how far each key is down
+
+local PARTS = { "forward", "back", "left", "right", "lean_left", "lean_right", "crouch" }
+local depths = {}               -- part -> 0 to 1
+for i = 1, #PARTS do depths[PARTS[i]] = 0 end
+local readers, reader = {}, nil
+local read_at, next_search = -1, 0
+
+-- For the readers. A reader is a table with
+--   name                a few words for the log
+--   poll(depths, held)  puts 0 to 1 into depths.forward, .back, .left, .right, .lean_left, .lean_right
+--                       and .crouch, and returns true if its keyboard is there. held is the one of
+--                       these whose key is down right now. It is nil while none of them has been for
+--                       a moment, so what the reader sees then is a keyboard at rest.
+function add_reader(r)
+    readers[#readers + 1] = r
+end
+
+local function ask(r, held)
+    for i = 1, #PARTS do depths[PARTS[i]] = 0 end
+    local ok, there = pcall(r.poll, depths, held)
+    if not ok then
+        r.broken = true
+        printf("![Hall Effect Keys %s] %s failed and is not used any more: %s", VERSION, r.name, there)
+    end
+    return ok and there
+end
+
+-- at most once a frame: while one of the seven keys is down, and now and then while none is
+local function read(now, held)
+    if read_at == frame then return end
+    read_at = frame
+    if reader and not ask(reader, held) then
+        reader, next_search = nil, now + SEARCH_MS
+    end
+    if not reader and now >= next_search then
+        next_search = now + SEARCH_MS
+        for i = 1, #readers do
+            if not readers[i].broken and ask(readers[i], held) then
+                reader = readers[i]
+                printf("[Hall Effect Keys %s] found %s", VERSION, reader.name)
+                break
+            end
+        end
+    end
+    for i = 1, #PARTS do
+        local d = reader and tonumber(depths[PARTS[i]]) or 0
+        depths[PARTS[i]] = d == d and max(0, min(1, d)) or 0
+    end
+end
+
+-- The deepest point of the last tenth of a second. On the way up a key passes every lighter depth
+-- before its letter ends; without this, letting go would end a lean or a crouch as a light one.
+local function deepest(t, d, now)
+    local age = now - (t.since or -1000)
+    if age > TAIL_MS then
+        t.old = age < 2 * TAIL_MS and t.new or 0
+        t.new, t.since = 0, now
+    end
+    t.new = max(t.new, d)
+    return max(t.new, t.old)
+end
+
+---------------------------------------------------------------- walking
+
+local walk = { depth = 0, seen = -1000, blind = -1000, light = false, shown = 1 }
+local dirs = { forward = {}, back = {}, left = {}, right = {} }
+local sprint_at = -1000
+local duck = { wait = -1000 }   -- the crouch, below
+
+-- The game's walking speed times a scale, for the one update that follows; on_update puts it back. So
+-- other mods that read or change the speed find the game's own. If one did save ours in between and
+-- sets it again later, it is known by its value.
+local function set_speed(actor, scale)
+    local now = actor:get_actor_walk_accel()
+    if now == 0 then return end                                         -- another mod has stopped the player
+    if not (walk.mine and abs(now - walk.mine) < 0.001) then walk.base = now end
+    walk.mine = walk.base * scale
+    actor:set_actor_walk_accel(walk.mine)
+end
+local function restore_speed(actor)
+    if walk.mine and abs(actor:get_actor_walk_accel() - walk.mine) < 0.001 then actor:set_actor_walk_accel(walk.base) end
+end
+
+-- One of the four directions is down. Sets the speed; true when the walk key has to be held as well.
+local function move(actor, part, now)
+    walk.frame = frame
+    local dir = dirs[part]
+    if depths[part] > 0 or now - (dir.held or -1000) > LATE_MS then dir.good = now end
+    dir.held = now
+    if now - dir.good > LATE_MS then walk.blind = now end               -- down for a while without a depth: it has none
+
+    local d = max(depths.forward, depths.back, depths.left, depths.right)
+    if d > 0 then
+        walk.depth, walk.seen = d, now
+    elseif now - walk.seen < LATE_MS then
+        d = walk.depth                                                  -- the depth ends a moment before the letter
+    end
+    local state = level.actor_moving_state()
+    if d == 0 or now - walk.blind < LATE_MS or has(state, SPRINT) or has(state, CLIMB) or now - sprint_at < 400 then
+        d = 1                                                           -- all the way: the game's own speed
+    end
+
+    if has(state, CROUCH) then
+        walk.light, walk.since = false, nil
+        walk.shown = CROUCHED_SLOWEST + (1 - CROUCHED_SLOWEST) * ramp(d, START, s.full)
+        set_speed(actor, walk.shown)
+        return false                                                    -- walking while crouched is low crouch
+    end
+
+    -- the speed as a share of the game's running speed
+    local run = actor:get_actor_run_coef()
+    if d >= s.walk_until or (not walk.light and d >= s.walk_until - GAP) then
+        walk.light, walk.since = false, nil
+        walk.shown = s.run_slowest + (1 - s.run_slowest) * ramp(d, s.walk_until, s.full)
+    else
+        walk.since = walk.since or now
+        walk.light = walk.light or now - walk.since >= SETTLE_MS
+        walk.shown = (s.walk_slowest + (1 - s.walk_slowest) * ramp(d, START, s.walk_until)) / run
+    end
+    -- the walk key right after the crouch key would make the crouch a low one
+    local quiet = walk.light and walk.key ~= nil and now >= duck.wait
+    -- where the game walks anyway (aiming, leaning, too tired to run), the share is of that speed, at most all of it
+    local walks = quiet or has(state, LOOKOUT) or axr_main.weapon_is_zoomed or (has(state, WALK) and walk.held ~= frame - 1)
+    set_speed(actor, walks and min(1, walk.shown * run) or walk.shown)
+    return quiet
+end
+
+-- The key that makes the game walk: the player's own, or else a hidden one while a game is loaded.
+local function find_walk_key()
+    if not (s.walk_on and s.walk_quiet) or get_console_cmd(1, "g_walk_toggle") then return nil end
+    if bind_to_dik(key_bindings.kACCEL) == 0 then exec_console_cmd("bind accel " .. HIDDEN_NAME) end
+    local dik = bind_to_dik(key_bindings.kACCEL)
+    return dik_to_bind(dik) == key_bindings.kACCEL and dik or nil
+end
+local function drop_hidden_key()
+    if dik_to_bind(HIDDEN_KEY) == key_bindings.kACCEL then exec_console_cmd("unbind accel") end
+end
+
+---------------------------------------------------------------- leaning
+
+local tilt = {}
+
+local function straighten(actor)
+    if tilt.base then
+        actor:set_actor_lookout_coef(tilt.base)
+        tilt.base = nil
+    end
+end
+
+local function lean(actor, part, now)
+    tilt.frame = frame
+    if tilt.part ~= part then tilt.part, tilt.since = part, nil end
+    local d = deepest(tilt, depths[part], now)
+    if d == 0 then return straighten(actor) end
+    tilt.base = tilt.base or actor:get_actor_lookout_coef()
+    actor:set_actor_lookout_coef(tilt.base * (s.lean_least + (1 - s.lean_least) * ramp(d, START, s.full)))
+end
+
+---------------------------------------------------------------- crouching
+
+-- The game places the eyes by the height of the box around the player. It has a script function that
+-- changes a box, but the box for crouching would keep the change for the next crouch and end up half
+-- in the ground. So this uses a spare box, with a height of 0 in the configs: the function makes that
+-- one stand on the ground, as high as asked, and the game's own three stay as they are. Standing up
+-- and low crouch put the game's own box back.
+
+local function read_boxes()
+    local ini = system_ini()
+    local function height(box)
+        local key = "ph_box" .. box .. "_size"
+        return ini:line_exist("actor", key) and tonumber(string.match(ini:r_string("actor", key), "^[^,]+,%s*([%d%.]+)")) or nil
+    end
+    duck.base = ini:line_exist("actor", "ph_box" .. EYE_BOX .. "_center") and height(EYE_BOX) == 0 and height(1) or nil
+    duck.factor = ini:r_float("actor", "camera_height_factor")
+end
+
+-- the eyes this much above the game's crouch, in meters
+local function set_eyes(actor, rise)
+    actor:set_actor_box_y_offset(EYE_BOX, duck.base + rise / (2 * duck.factor))
+    duck.set = rise
+end
+
+local BELOW, ABOVE = 0.1, 0.15
+local up, from, ray = vector():set(0, 1, 0), vector(), nil
+
+-- how much of a rise fits under what is overhead
+local function headroom(actor, rise)
+    if not ray then
+        ray = ray_pick()
+        ray:set_flags(2)                                                -- the level itself
+        ray:set_direction(up)
+    end
+    local pos = actor:position()
+    from:set(pos.x, pos.y + 2 * duck.factor * duck.base - BELOW, pos.z)
+    ray:set_position(from)
+    ray:set_range(BELOW + rise + ABOVE)
+    if not ray:query() then return rise end
+    return max(0, min(rise, ray:get_distance() - BELOW - ABOVE))
+end
+
+local function crouch_pressed(now)
+    duck.toggle = get_console_cmd(1, "g_crouch_toggle")
+    duck.follow = not (duck.toggle and has(level.actor_moving_state(), CROUCH))    -- else this press stands up
+    duck.rise, duck.since = nil, nil
+    if duck.follow then duck.wait = now + 1500 end                      -- until it begins, which a jump can delay
+end
+
+-- the crouch key is down
+local function crouch(now)
+    duck.frame = frame
+    if not (duck.follow and duck.base) then return end
+    local d = deepest(duck, depths.crouch, now)
+    if d > 0 then duck.rise = s.crouch_light + (s.crouch_full - s.crouch_light) * ramp(d, START, s.full) end
+end
+
+-- after the game has moved the player, so the state is this frame's
+local function place_eyes(actor, state, now)
+    if not has(state, CROUCH) then
+        duck.set = nil
+        if now >= duck.wait then duck.rise = nil end
+        return
+    end
+    duck.wait = -1000                                                   -- the crouch has begun
+    -- low crouch is crouch and walk together, but too tired to run shows the same
+    if has(state, WALK) and (walk.own == frame or get_console_cmd(1, "g_walk_toggle")) then
+        duck.set = nil
+        return
+    end
+    if not duck.toggle and duck.frame ~= frame then duck.rise = nil end -- let go: the game stands up as soon as it can
+    local rise = duck.rise
+    if not rise then return end
+    if rise > 0 then rise = headroom(actor, rise) end
+    if abs(rise - (duck.set or 0)) > 0.004 then set_eyes(actor, rise) end
+end
+
+---------------------------------------------------------------- the values on screen, for testing
+
+local show_at = 0
+
+local function show(now)
+    if now < show_at then return end
+    show_at = now + 100
+    local text = game.translate_string("st_hall_keys_none")
+    if reader then
+        local p = {}
+        for i = 1, #PARTS do p[i] = floor(depths[PARTS[i]] * 100 + 0.5) end
+        p[#p + 1] = floor(walk.shown * 100 + 0.5)
+        p[#p + 1] = floor((duck.set or 0) * 100 + 0.5)
+        text = string.format(game.translate_string("st_hall_keys_values"), unpack(p))
+    end
+    actor_menu.set_msg(1, text, 0.3)
+end
+
+---------------------------------------------------------------- settings
+
+local function load_settings()
+    local n = {}
+    for id, default in pairs(DEFAULTS) do
+        local v
+        if ui_mcm and ui_mcm.get then v = ui_mcm.get("hall_keys/main/" .. id) end
+        if v == nil then v = default end
+        n[id] = type(default) == "number" and (tonumber(v) or default) / 100 or v
+    end
+    n.full = max(n.full, START + 0.1)
+    n.walk_until = max(START + GAP, min(n.walk_until, n.full - 0.05))
+    n.crouch_full = -n.crouch_full
+    for i = 1, #OTHERS do
+        if rawget(_G, OTHERS[i]) then n.lean_on, n.crouch_on, n.other = false, false, OTHERS[i] end
+    end
+    s = n
+end
+
+-- the game's own values back, whatever the player is doing
+local function let_go(actor)
+    restore_speed(actor)
+    straighten(actor)
+    if duck.set and duck.set ~= 0 then set_eyes(actor, 0) end
+    duck.rise, duck.set = nil, nil
+end
+
+local function fail(err)
+    off = true
+    printf("![Hall Effect Keys %s] switched off after an error: %s", VERSION, err)
+    pcall(let_go, db.actor)
+    pcall(drop_hidden_key)
+end
+
+---------------------------------------------------------------- what the game calls
+
+local MOVE, LEAN = {}, {}
+MOVE[key_bindings.kFWD], MOVE[key_bindings.kBACK] = "forward", "back"
+MOVE[key_bindings.kL_STRAFE], MOVE[key_bindings.kR_STRAFE] = "left", "right"
+LEAN[key_bindings.kL_LOOKOUT], LEAN[key_bindings.kR_LOOKOUT] = "lean_left", "lean_right"
+
+local down_at, next_idle = -1000, 0     -- when one of the seven keys was last down; when to look at them at rest
+
+local function on_hold(dik)
+    local action, now = dik_to_bind(dik), time_global()
+    if action == key_bindings.kSPRINT_TOGGLE then sprint_at = now return end
+    if action == key_bindings.kACCEL then
+        if walk.held ~= frame then walk.own = frame end                 -- the player's hand, not this script's
+        return
+    end
+    local go, tip, down = MOVE[action], LEAN[action], action == key_bindings.kCROUCH
+    if not (go or tip or down) then return end
+    down_at = now
+    read(now, go or tip or "crouch")
+    if go and s.walk_on then return move(db.actor, go, now) end
+    if tip and s.lean_on then lean(db.actor, tip, now) end
+    if down and s.crouch_on then crouch(now) end
+end
+
+local function on_press(dik)
+    local action = dik_to_bind(dik)
+    if action == key_bindings.kCROUCH then
+        crouch_pressed(time_global())
+    elseif action == key_bindings.kSPRINT_TOGGLE then
+        sprint_at = time_global()
+    end
+end
+
+local function on_update()
+    local actor, now, state = db.actor, time_global(), level.actor_moving_state()
+    restore_speed(actor)
+    if walk.frame ~= frame then walk.light, walk.since, walk.shown = false, nil, 1 end     -- no direction is down
+    if tilt.frame ~= frame and not has(state, LOOKOUT) then straighten(actor) end
+    place_eyes(actor, state, now)
+    if now - down_at > 300 and now >= next_idle then
+        next_idle = now + (s.show and 100 or 1000)
+        read(now)
+    end
+    if s.show then show(now) end
+    frame = frame + 1
+end
+
+local function on_first_update()
+    load_settings()
+    read_boxes()
+    walk.key = find_walk_key()
+    printf("[Hall Effect Keys %s] ready: %s ways to read a keyboard, walk key %s, crouch box %s%s", VERSION, #readers,
+        walk.key or "none", duck.base and "found" or "missing", s.other and ", lean and crouch left to " .. s.other or "")
+end
+
+local function on_options()
+    let_go(db.actor)
+    load_settings()
+    drop_hidden_key()
+    walk.key = find_walk_key()
+end
+
+local function on_leave()
+    s = nil
+    drop_hidden_key()
+end
+
+-- an error here must not reach the game, or the other mods' scripts
+local function guarded(work, needs_settings)
+    return function(...)
+        if off or (needs_settings and not s) then return end
+        local ok, result = pcall(work, ...)
+        if not ok then return fail(result) end
+        return result
+    end
+end
+
+local hold = guarded(on_hold, true)
+
+local function key_hold(dik)
+    -- The walk key goes through the game and every other mod's scripts, so it stays outside: an error
+    -- of theirs must not be caught, or blamed, here.
+    if hold(dik) and walk.held ~= frame then
+        walk.held = frame
+        level.hold_action(walk.key)
+    end
+end
+
+function on_game_start()
+    RegisterScriptCallback("actor_on_first_update", guarded(on_first_update))
+    RegisterScriptCallback("actor_on_update", guarded(on_update, true))
+    RegisterScriptCallback("on_key_press", guarded(on_press, true))
+    RegisterScriptCallback("on_key_hold", key_hold)
+    RegisterScriptCallback("on_option_change", guarded(on_options, true))
+    RegisterScriptCallback("actor_on_net_destroy", guarded(on_leave))
+end

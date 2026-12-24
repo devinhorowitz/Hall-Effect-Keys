@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tests for the key check</title>
+<!-- Runs key-check.html against pretend keyboards, then against broken copies of itself that must fail.
+     In the repository's folder: python -m http.server 8317
+     then open http://localhost:8317/tools/test_key_check.html and keep the window in front, about 40 seconds. -->
+<style>
+body{font:15px/1.5 system-ui,sans-serif;margin:24px;max-width:900px}
+li.pass{color:#176b3a}li.fail{color:#b3261e;font-weight:600}
+iframe{width:900px;height:900px;position:absolute;left:-9999px;top:0}
+</style>
+</head>
+<body>
+<h1 id="total">Running</h1>
+<ul id="log"></ul>
+<script>
+'use strict';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const NAMES = { W: 'KeyW', A: 'KeyA', S: 'KeyS', D: 'KeyD', Q: 'KeyQ', E: 'KeyE', 'Left Ctrl': 'ControlLeft' };
+
+// A keyboard that shows up as a controller. Options: noPad, noLetters, silent (codes without depth), point (where the
+// letter comes), tremble (a second controller with a restless stick), odd (no standard layout, crouch rests at -1).
+class Keyboard {
+  constructor(win, o) {
+    Object.assign(this, { win, o, depth: {}, letter: {}, awake: false });
+    Object.defineProperty(win.navigator, 'getGamepads', { value: () => this.pads(), configurable: true });
+  }
+  pads() {
+    const d = code => (this.o.silent || []).includes(code) ? 0 : this.depth[code] || 0;
+    if (Object.values(this.depth).some(v => v > 0.5)) this.awake = true;      // a browser hides it until a firm press
+    if (this.o.noPad || !this.awake) return [null, null];
+    let x = d('KeyD') - d('KeyA'), y = d('KeyS') - d('KeyW');
+    if (Math.hypot(x, y) > 1.1) { x *= 0.77; y *= 0.77; }
+    const crouch = d('ControlLeft'), button = value => ({ value, pressed: value > 0.1, touched: value > 0 });
+    const buttons = Array.from({ length: 17 }, (_, i) => button(i === 6 && !this.o.odd ? crouch : 0));
+    const axes = [x, y, d('KeyE') - d('KeyQ'), 0];
+    if (this.o.odd) axes.push(crouch * 2 - 1);
+    const list = [{ index: 0, id: 'Pretend pad', mapping: this.o.odd ? '' : 'standard', connected: true, axes, buttons }];
+    if (this.o.tremble) list.push({ index: 1, id: 'Old pad', mapping: 'standard', connected: true, axes: [0.03 + Math.random() * 0.02, 0, 0, 0], buttons: [] });
+    return list;
+  }
+  key(type, code) {
+    const e = new this.win.KeyboardEvent(type, { code, bubbles: true, cancelable: true });
+    this.win.dispatchEvent(e);
+    return e.defaultPrevented;
+  }
+  set(code, depth) {
+    this.depth[code] = depth;
+    const on = depth >= (this.o.point ?? 0.14);
+    if (on !== !!this.letter[code] && !this.o.noLetters) { this.letter[code] = on; this.key(on ? 'keydown' : 'keyup', code); }
+  }
+  async press(codes) {
+    for (let i = 1; i <= 12; i++) { codes.forEach(c => this.set(c, i / 12)); await sleep(22); }
+    await sleep(120);
+    for (let i = 11; i >= 0; i--) { codes.forEach(c => this.set(c, i / 12)); await sleep(12); }
+  }
+}
+
+async function run(html, o) {
+  const frame = document.createElement('iframe');
+  frame.srcdoc = html;
+  document.body.append(frame);
+  await new Promise(r => frame.onload = r);
+  const win = frame.contentWindow, doc = frame.contentDocument, $ = id => doc.getElementById(id);
+  const errors = [], hints = new Set();
+  win.addEventListener('error', e => errors.push(e.message));
+  const board = new Keyboard(win, o);
+  $('start').click();
+  let blocked = false, wrong = o.wrong;
+  for (const end = performance.now() + 60000; $('results').hidden && performance.now() < end && !errors.length;) {
+    if ($('hint').textContent) hints.add($('hint').textContent);
+    const say = $('say').textContent, wake = $('count').textContent.startsWith('First');
+    if (wake && o.noPad && /no controller yet/.test($('hint').textContent)) { $('skip').click(); continue; }
+    if (o.others) for (const c of ['KeyX', 'Digit4', 'Enter']) { blocked = board.key('keydown', c) || blocked; board.key('keyup', c); }
+    const m = say.match(/^Press (W and D|Left Ctrl|[A-Z])\b/);
+    if (!m) { await sleep(30); continue; }
+    const hint = $('hint').textContent;
+    if (wrong && !wake) { wrong = false; await board.press(['KeyA']); }
+    else await board.press(m[1].split(' and ').map(n => NAMES[n]));
+    for (let i = 0; i < 60 && $('say').textContent === say && $('hint').textContent === hint; i++) await sleep(20);
+    await sleep(60);
+  }
+  let copied = '';
+  if (!$('results').hidden) {
+    Object.defineProperty(win.navigator, 'clipboard', { value: { writeText: async t => { copied = t; } }, configurable: true });
+    $('copy').click(); await sleep(30);
+  }
+  const out = { verdict: $('verdict').textContent, advice: $('advice').textContent, hints: [...hints].join(' | '), copied, blocked, errors,
+    rows: [...$('rows').rows].map(r => [...r.cells].map(c => c.textContent)) };
+  frame.remove();
+  return out;
+}
+
+const has = (text, part) => text.includes(part) || 'no "' + part + '" in "' + text + '"';
+const CASES = {
+  'a keyboard that sends both': [{}, r => has(r.verdict, 'Ready'),
+    r => has(r.rows[0].join(' '), 'left stick up, up to 100%'), r => has(r.rows[6].join(' '), 'left trigger'),
+    r => has(r.rows[1].join(' '), 'left stick left'), r => has(r.rows[2].join(' '), 'left stick down'), r => has(r.rows[3].join(' '), 'left stick right'),
+    r => has(r.rows[5].join(' '), 'right stick right'), r => /at (8|17|25)% of the way/.test(r.rows[1][2]) || r.rows[1][2],
+    r => has(r.copied, 'W and D together: letters yes, depths 77% and 77%'), r => r.advice === '' || r.advice],
+  'letters only, no controller': [{ noPad: true }, r => has(r.verdict, 'Only letters'), r => has(r.advice, 'No game controller was seen')],
+  'depth only': [{ noLetters: true }, r => has(r.verdict, 'Only depth'), r => has(r.advice, 'lets the keys type')],
+  'lean keys without depth': [{ silent: ['KeyQ', 'KeyE'] }, r => has(r.verdict, 'Almost'), r => has(r.advice, 'No depth from Q, E:')],
+  'letters that come late': [{ point: 0.6 }, r => has(r.verdict, 'Ready'), r => has(r.advice, 'The letter comes late on W, A')],
+  'a wrong key first': [{ wrong: true }, r => has(r.verdict, 'Ready'), r => has(r.hints, 'That was A. This one is W.')],
+  'other keys are ignored': [{ others: true }, r => has(r.verdict, 'Ready'), r => !r.blocked || 'blocked another key', r => !/KeyX|Digit4|Enter/.test(r.copied) || r.copied],
+  'a second, restless controller': [{ tremble: true }, r => has(r.verdict, 'Ready')],
+  'a controller without a standard layout': [{ odd: true }, r => has(r.verdict, 'Ready'), r => has(r.rows[6].join(' '), 'axis 4 up, up to 100%')],
+};
+// broken copies: [what is broken, text, its replacement, the case that must notice]
+const MUTANTS = [
+  ['letters are never noted', "run.letters.push({ t, code: key.code, down: isDown });", '', 'a keyboard that sends both'],
+  ['depth is never noted', 'const MOVED = 0.15;', 'const MOVED = 15;', 'a keyboard that sends both'],
+  ['left and right swapped', "['left stick left', 'left stick right']", "['left stick right', 'left stick left']", 'a keyboard that sends both'],
+  ['no advice without a controller', 'pads.size ?', 'true ?', 'letters only, no controller'],
+  ['depth only passes', "r.letter ? 'both' : 'depth'", "'both'", 'depth only'],
+  ['late letters pass', 'const LATE = 0.4;', 'const LATE = 4;', 'letters that come late'],
+  ['a wrong key counts', 'run.tries < 3) {', 'run.tries < 0) {', 'a wrong key first'],
+  ['every key is blocked', "  if (!run || !key) return;                       // every other key is ignored\n  e.preventDefault();", '  e.preventDefault();\n  if (!run || !key) return;', 'other keys are ignored'],
+  ['a trembling stick never rests', 'differs(run.still, 0.04)', 'differs(run.still, 0.004)', 'a second, restless controller'],
+  ['rest is always the middle', 'i > 0 ? controls() : new Map()', 'new Map()', 'a controller without a standard layout'],
+];
+
+async function check(html, name) {
+  const [o, ...tests] = CASES[name];
+  const timeout = sleep(62000).then(() => ({ timeout: true }));
+  const r = await Promise.race([run(html, o), timeout]);
+  if (r.timeout) return ['did not finish'];
+  if (r.errors.length) return r.errors;
+  try { return tests.map(t => t(r)).filter(x => x !== true); } catch (e) { return [String(e)]; }
+}
+function log(ok, text) {
+  const li = document.createElement('li');
+  li.className = ok ? 'pass' : 'fail'; li.textContent = (ok ? 'PASS ' : 'FAIL ') + text;
+  document.getElementById('log').append(li);
+}
+(async () => {
+  const html = (await (await fetch('../key-check.html', { cache: 'no-store' })).text()).replace(/\r\n/g, '\n');
+  // the page's own rules must block every connection
+  const rules = html.match(/Content-Security-Policy" content="([^"]*)"/), closed = rules && rules[1].startsWith("default-src 'none'") && !/connect-src|https?:/.test(rules[1]);
+  log(closed, 'the page may not connect anywhere');
+  let bad = closed ? 0 : 1;
+  const jobs = Object.keys(CASES).map(async name => {
+    const wrong = await check(html, name);
+    if (wrong.length) bad++;
+    log(!wrong.length, name + (wrong.length ? ': ' + wrong.join('; ') : ''));
+  });
+  for (const [what, text, instead, name] of MUTANTS) jobs.push((async () => {
+    if (html.split(text).length !== 2) { bad++; return log(false, 'broken copy "' + what + '": its text is there ' + (html.split(text).length - 1) + ' times'); }
+    const wrong = await check(html.replace(text, () => instead), name);
+    if (!wrong.length) bad++;
+    log(wrong.length > 0, 'broken copy "' + what + '" ' + (wrong.length ? 'is noticed' : 'went unnoticed'));
+  })());
+  await Promise.all(jobs);
+  document.getElementById('total').textContent = bad ? bad + ' failed' : 'All passed, ' + (jobs.length + 1) + ' checks';
+})();
+</script>
+</body>
+</html>

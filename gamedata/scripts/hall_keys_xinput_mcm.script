@@ -1,0 +1,157 @@
+--[[
+    A reader for Hall Effect Keys: keyboards that act as an Xbox controller while they still type.
+    Windows' own XInput library gives the values; nothing is installed or hooked.
+
+    Everything about this way of reading a keyboard is in this file: the reader, and its page in the
+    mod's options (MCM shows the page of any script whose name ends in "mcm").
+    To add another way, start from a copy: docs/ADD-A-KEYBOARD.md.
+]]
+
+-- which control belongs to which key, unless the options say otherwise
+local PARTS = { "forward", "back", "left", "right", "lean_left", "lean_right", "crouch" }
+local DEFAULTS = {
+    forward = "ls_up", back = "ls_down", left = "ls_left", right = "ls_right",
+    lean_left = "rs_left", lean_right = "rs_right", crouch = "lt",
+}
+
+---------------------------------------------------------------- Windows
+
+local lib, state, p
+do
+    local ok, ffi = pcall(require, "ffi")
+    if ok then
+        -- under a name of our own, so another mod may declare XInputGetState its way
+        pcall(ffi.cdef, [[
+            typedef struct { uint16_t buttons; uint8_t lt, rt; int16_t lx, ly, rx, ry; } hall_keys_pad;
+            typedef struct { uint32_t packet; hall_keys_pad pad; } hall_keys_state;
+            uint32_t hall_keys_get_state(uint32_t index, hall_keys_state* state) __asm__("XInputGetState");
+        ]])
+        for _, name in ipairs({ "xinput1_4", "xinput1_3", "xinput9_1_0" }) do
+            local loaded, l = pcall(ffi.load, name)
+            if loaded and pcall(function() return l.hall_keys_get_state end) then lib = l break end
+        end
+        if lib then
+            state = ffi.new("hall_keys_state")
+            p = state.pad
+        end
+    end
+end
+
+---------------------------------------------------------------- the reader
+
+local reader = { name = "an Xbox controller" }
+local at, rest = {}, {}         -- control -> how far it is moved, 0 to 1: now, and while no key was down
+local map, fixed                -- part -> control; true if the player chose the controller
+local pad, next_look = 0, 0     -- the controller that is the keyboard, 0 to 3
+local rim = 1
+
+-- A stick stays inside a circle, so two keys pressed all the way give about 0.7 to 0.8 each. At the rim,
+-- give back what the circle took, more the closer the two are to each other. How far out the rim is
+-- differs between keyboards: the furthest point seen so far.
+local function square(x, y)
+    local far, near = math.max(math.abs(x), math.abs(y)), math.min(math.abs(x), math.abs(y))
+    local out = math.sqrt(x * x + y * y)
+    rim = math.max(rim, out)
+    local k = 1 - (rim - out) / 0.1
+    if near == 0 or k <= 0 then return x, y end
+    k = (far + (1 - far) * k * near / far) / far
+    return x * k, y * k
+end
+
+-- reads controller i into "at"; false if there is none with that number
+local function look_at(i)
+    if lib.hall_keys_get_state(i, state) ~= 0 then return false end
+    local x, y = square(p.lx / 32767, p.ly / 32767)
+    at.ls_left, at.ls_right, at.ls_down, at.ls_up = -x, x, -y, y
+    x, y = square(p.rx / 32767, p.ry / 32767)
+    at.rs_left, at.rs_right, at.rs_down, at.rs_up = -x, x, -y, y
+    at.lt, at.rt = p.lt / 255, p.rt / 255
+    return true
+end
+
+local function use(i)
+    pad, rest = i, {}
+    reader.name = "Xbox controller " .. i + 1
+end
+
+-- how far a control is moved; the stick of a worn controller is never quite at rest, and that is 0 too
+local function moved(control)
+    local v = at[control] or 0
+    return v > (rest[control] or 0) + 0.03 and v or 0
+end
+
+local function option(id, default)
+    local v
+    if ui_mcm and ui_mcm.get then v = ui_mcm.get("hall_keys/xinput/" .. id) end
+    if v == nil then v = default end
+    return v
+end
+
+local function load_options()
+    map = {}
+    for _, part in ipairs(PARTS) do
+        local control = option(part, DEFAULTS[part])
+        if control ~= "none" then map[part] = control end
+    end
+    local number = tonumber(option("pad", 0)) or 0
+    fixed = number > 0
+    if fixed then use(number - 1) end
+end
+
+-- the first controller that passes the test, or false
+local function find(test)
+    for i = 0, 3 do
+        if look_at(i) and test(i) then
+            use(i)
+            return true
+        end
+    end
+    return false
+end
+
+function reader.poll(depths, held)
+    if not lib then return false end
+    if not map then load_options() end
+    if not look_at(pad) and (fixed or not find(function() return true end)) then return false end
+    local control = map[held]
+    if not held then
+        for c, v in pairs(at) do rest[c] = math.max(0, math.min(0.3, v)) end
+    elseif control and not fixed and moved(control) == 0 and time_global() >= next_look then
+        -- The key is down and its control rests. With two controllers, the keyboard is the other one if
+        -- that shows the key, further than any worn stick rests.
+        next_look = time_global() + 100
+        if find(function(i) return i ~= pad and (at[control] or 0) > 0.3 end) then
+            printf("[Hall Effect Keys] the keyboard is %s", reader.name)
+        else
+            look_at(pad)
+        end
+    end
+    for part, c in pairs(map) do depths[part] = held and moved(c) or at[c] end
+    return true
+end
+
+function on_game_start()
+    if not (hall_keys and hall_keys.add_reader) then return end
+    hall_keys.add_reader(reader)
+    RegisterScriptCallback("on_option_change", function() map = nil end)
+end
+
+---------------------------------------------------------------- its page in the options
+
+local CONTROLS = { "none", "ls_up", "ls_down", "ls_left", "ls_right", "rs_up", "rs_down", "rs_left", "rs_right", "lt", "rt" }
+
+function on_mcm_load()
+    local controls, pads = {}, { { 0, "hall_keys_pad_auto" } }
+    for i, id in ipairs(CONTROLS) do controls[i] = { id, "hall_keys_" .. id } end
+    for i = 1, 4 do pads[i + 1] = { i, "hall_keys_pad_" .. i } end
+    local rows = {
+        { id = "title", type = "slide", link = "ui_options_slider_player", text = "ui_mcm_menu_hall_keys_xinput", size = { 512, 50 }, spacing = 20 },
+        { id = "about", type = "desc", text = "ui_mcm_hall_keys_xinput_about" },
+        { id = "pad", type = "list", val = 2, def = 0, content = pads, hint = "hall_keys_pad" },
+    }
+    for _, part in ipairs(PARTS) do
+        rows[#rows + 1] = { id = part, type = "list", val = 0, def = DEFAULTS[part], content = controls, hint = "hall_keys_" .. part }
+    end
+    -- the second value puts the page under the mod's own entry
+    return { id = "xinput", sh = true, text = "ui_mcm_menu_hall_keys_xinput", gr = rows }, "hall_keys"
+end
