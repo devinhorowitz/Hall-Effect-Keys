@@ -2,6 +2,8 @@
 
 Walk, lean, crouch and jump by how far you press a key, in S.T.A.L.K.E.R. Anomaly and GAMMA.
 
+https://github.com/user-attachments/assets/2ec7325f-b704-47c5-bdbb-83e186492e6f
+
 **Version 0.2.0.** Tried in GAMMA on a Keychron Q6 HE: walking, leaning, crouching and the
 wind-up jump work. Other keyboards haven't been tried yet, so please say how yours does.
 
