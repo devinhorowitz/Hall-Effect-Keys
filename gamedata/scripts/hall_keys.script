@@ -289,11 +289,29 @@ local function place_eyes(actor, state, now)
     if abs(rise - (duck.set or 0)) > 0.004 then set_eyes(actor, rise) end
 end
 
----------------------------------------------------------------- the values on screen, for testing
+---------------------------------------------------------------- the values on screen and in the log, for testing
 
 local show_at = 0
+local was = { at = 0 }          -- where the player stood 200 ms ago
+local down_at = -1000           -- when one of the seven keys was last down
 
-local function show(now)
+-- What the keys ask for, and beside it what the game made of that: measured, not taken from above.
+local function record(actor, state, now)
+    if now - was.at < 200 then return end
+    local eye, pos = device(), actor:position()
+    local flat = max(0.1, math.sqrt(max(0, 1 - eye.cam_dir.y ^ 2)))         -- looking up or down hides part of the tilt
+    local gone = was.x and math.sqrt((pos.x - was.x) ^ 2 + (pos.z - was.z) ^ 2) / (now - was.at) * 1000 or 0
+    was.x, was.z, was.at = pos.x, pos.z, now
+    if now - down_at > 300 then return end
+    local p = {}
+    for i = 1, #PARTS do p[i] = floor(depths[PARTS[i]] * 100 + 0.5) end
+    printf("[Hall Effect Keys] %s", string.format("keys %s, speed %.0f, eyes %.0f; measured %.2f m/s, tilt %.1f, eyes %.0f; state %d, walk speed %.2f",
+        table.concat(p, " "), walk.shown * 100, (duck.set or 0) * 100, gone, math.deg(math.asin(eye.cam_right.y / flat)),
+        (eye.cam_pos.y - pos.y) * 100, state, walk.base or actor:get_actor_walk_accel()))
+end
+
+local function show(actor, state, now)
+    record(actor, state, now)
     if now < show_at then return end
     show_at = now + 100
     local text = game.translate_string("st_hall_keys_none")
@@ -348,7 +366,7 @@ MOVE[key_bindings.kFWD], MOVE[key_bindings.kBACK] = "forward", "back"
 MOVE[key_bindings.kL_STRAFE], MOVE[key_bindings.kR_STRAFE] = "left", "right"
 LEAN[key_bindings.kL_LOOKOUT], LEAN[key_bindings.kR_LOOKOUT] = "lean_left", "lean_right"
 
-local down_at, next_idle = -1000, 0     -- when one of the seven keys was last down; when to look at them at rest
+local next_idle = 0             -- when to look at the seven keys at rest
 
 local function on_hold(dik)
     local action, now = dik_to_bind(dik), time_global()
@@ -385,7 +403,13 @@ local function on_update()
         next_idle = now + (s.show and 100 or 1000)
         read(now)
     end
-    if s.show then show(now) end
+    if s.show then
+        local ok, err = pcall(show, actor, state, now)
+        if not ok then
+            s.show = false
+            printf("![Hall Effect Keys %s] can't show the values: %s", VERSION, err)
+        end
+    end
     frame = frame + 1
 end
 

@@ -30,4 +30,4 @@ body:
     id: game
     attributes:
       label: In the game
-      description: If you tried the mod, how did walking, leaning and crouching go?
+      description: If you tried the mod, how did walking, leaning and crouching go? If something is off, turn on "Show the values on screen" in the mod's options, try it again, and paste the lines that begin with [Hall Effect Keys] from the game's log.

@@ -63,7 +63,8 @@ You need the [Modded Exes](https://github.com/themrdemonized/xray-monolith) and
 1. Download this repository as a ZIP (**Code**, then **Download ZIP**).
 2. Install the ZIP in Mod Organizer like any other mod, and turn it on.
 3. In the game, the options are under Mod Configuration, Hall Effect Keys. **Show the values on screen**
-   there tells you what arrives.
+   there tells you what arrives. It also writes to the game's log how fast you really move and how far you
+   lean, which helps when you report a problem.
 
 ## Good to know
 

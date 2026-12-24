@@ -22,7 +22,13 @@ MUTANTS = {
     "an empty text": (TEXTS["rus"], "<text>Наклон вправо</text>", "<text></text>"),
     "the line above the full press": (C, "n.walk_until = max(START + GAP, min(n.walk_until, n.full - 0.05))", ""),
     "needs MCM": (C, "if ui_mcm and ui_mcm.get then v", "do v"),
-    "on screen all the time": (C, "if s.show then show(now) end", "show(now)"),
+    "on screen all the time": (C, "    if s.show then\n", "    do\n"),
+    "in the log all the time": (C, "if now - down_at > 300 then return end", ""),
+    "a speed from long ago": (C, "    was.x, was.z, was.at = pos.x, pos.z, now\n    if now - down_at > 300 then return end\n",
+                              "    if now - down_at > 300 then return end\n    was.x, was.z, was.at = pos.x, pos.z, now\n"),
+    "looking up hides the tilt": (C, "eye.cam_right.y / flat", "eye.cam_right.y"),
+    "the eyes above sea level": (C, "eye.cam_pos.y - pos.y", "eye.cam_pos.y"),
+    "an error in the values stops the mod": (C, "local ok, err = pcall(show, actor, state, now)", "local ok, err = true, show(actor, state, now)"),
 }
 
 
@@ -91,6 +97,40 @@ def on_screen():
     check("the values", re.fullmatch(r"move (29|30) 0 0 0  lean 0 0  crouch (29|30)  speed \d\d%  eyes 18 cm", g.w.screen), g.w.screen)
 
 
+LINE = r"\[Hall Effect Keys\] keys (\d+) (\d+) (\d+) (\d+) (\d+) (\d+) (\d+), speed (\d+), eyes (-?\d+);" \
+       r" measured ([\d.]+) m/s, tilt (-?[\d.]+), eyes (\d+); state (\d+), walk speed ([\d.]+)"
+
+
+def in_the_log():
+    """With the values on screen, the log gets what the keys ask for and what the game made of it."""
+    def lines(g, since=0):
+        return [[float(v) for v in m] for m in re.findall(LINE, "\n".join(list(g.w.log.values())[since:]))]
+
+    check("nothing unless asked for", not lines(Game().key("W", 0.3).run(1000)))
+    g = Game(options={"main/show": True}).run(3000)
+    check("nothing while no key is down", not lines(g), g.log)
+    got = lines(g.key("W", 0.3).run(1500))
+    check("five lines a second", 6 <= len(got) <= 8, len(got))
+    first, last = got[0], got[-1]
+    check("the keys", 29 <= last[0] <= 30 and last[1:7] == [0] * 6, last)
+    near("the speed asked for", last[7], 100 * g.speed / RUN, 0.05)
+    near("the speed measured", last[9], g.speed * 0.2)
+    check("the first line looks back 200 ms, not to the last time", first[9] > 0.2, first)
+    check("walking", int(last[12]) == 1 + 32 and last[13] == WALK, last)
+    near("the eyes", last[11], 100 * STAND, 0.01)
+    n = len(g.w.log)
+    for pitch in (0, 0.9, -1.2):
+        g.do("W.pitch = %s" % pitch).key("W", 0).key("E", 1).run(1500)
+        near("the tilt, looking %s" % pitch, lines(g, n)[-1][10], 45 / 4, 0.01)
+    g.key("E", 0).run(600).key("Ctrl", 0.3).run(2000)
+    last = lines(g, n)[-1]
+    near("the eyes in a crouch", last[11], 100 * g.w.eyes, 0.01)
+    near("as high as asked for", last[8], 100 * (g.eyes - CROUCH), 0.05)
+    g = Game(options={"main/show": True}, setup="device = nil").key("W", 0.3).run(1500)
+    check("an error there stops only that", g.log.count("can't show the values") == 1 and "switched off" not in g.log, g.log)
+    near("the mod goes on", g.speed, WALK * (0.5 + 0.5 * 0.2 / 0.45))
+
+
 def any_setting_is_safe():
     """Random settings, random keys: no error, and never faster, higher or further over than the game allows."""
     _, p = pages()
@@ -132,7 +172,7 @@ def deeper_is_faster():
         near("a full press runs", last, RUN)
 
 
-TESTS = [rows_and_defaults, texts, without_mcm, on_screen, any_setting_is_safe, deeper_is_faster]
+TESTS = [rows_and_defaults, texts, without_mcm, on_screen, in_the_log, any_setting_is_safe, deeper_is_faster]
 
 if __name__ == "__main__":
     run(TESTS, MUTANTS)

@@ -18,6 +18,7 @@ W = {
     walk_accel = 11.5, run = 2.41, run_back = 1.33, walk_back = 0.61, crouch = 0.45, climb = 0.5, sprint = 2.08, sprint_strafe = 0.8,
     look = 1, box = 0, boxes = {}, eyes = nil, lean = 0, speed = 0,
     zoom = false, tired = false, air = false, ladder = false, ceiling = nil,
+    x = 3, z = 4, pitch = 0,                                -- where the player stands; how far they look up
     ini = {}, options = {}, log = {}, console = {}, trace = {}, screen = nil, input_off = false,
     keys = {}, queue = {}, pads = {}, lag = 0, analog = true, no_xinput = false, reads = 0,
 }
@@ -118,6 +119,7 @@ local function update()                                     -- shedule_Update
     if has(W.real, LLOOK) and has(W.real, RLOOK) then tilt = 0 end
     W.tilt = tilt * W.look
     W.lean = W.lean + (W.tilt - W.lean) * math.min(1, 0.008 * W.dt)
+    W.x, W.z = W.x + W.speed * 0.2 * W.dt / 1000 * 0.6, W.z + W.speed * 0.2 * W.dt / 1000 * 0.8     -- 0.2: made up
     validate()
     W.wish = without(W.wish, MOVE)
     if not W.toggle.g_crouch_toggle then W.wish = without(W.wish, CROUCH) end
@@ -318,11 +320,16 @@ function system_ini()
         r_float = function(_, _, key) return tonumber((assert(W.ini[key], "FATAL: no line " .. key))) end,
     }
 end
+function device()                                           -- the camera: it tilts by a quarter of the lean (cam_Update)
+    local tilt, up = math.rad(W.lean / 4), W.pitch
+    return { cam_pos = vec(W.x, 10 + (W.eyes or 0), W.z), cam_dir = vec(0, math.sin(up), math.cos(up)),
+        cam_right = vec(math.cos(tilt), math.sin(tilt) * math.cos(up), -math.sin(tilt) * math.sin(up)) }
+end
 axr_main = { weapon_is_zoomed = false }
 actor_menu = { set_msg = function(kind, text, seconds) assert(kind == 1 and seconds < 1) W.screen = text end }
 game = { translate_string = function(id) return W.strings[id] or id end }
 db = { actor = {
-    position = function() return vec(3, 10, 4) end,
+    position = function() return vec(W.x, 10, W.z) end,
     get_actor_walk_accel = function() return W.walk_accel end,
     set_actor_walk_accel = function(_, v) W.walk_accel = v end,
     get_actor_run_coef = function() return W.run end,

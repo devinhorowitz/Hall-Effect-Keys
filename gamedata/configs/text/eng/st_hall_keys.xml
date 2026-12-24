@@ -22,7 +22,7 @@
 		<text>Show the values on screen</text>
 	</string>
 	<string id="ui_mcm_hall_keys_show_desc">
-		<text>For testing. How far each key is pressed, from 0 to 100: forward, back, left, right, lean left, lean right, crouch. Then your speed compared with running, and how far your eyes are above the game's crouch.</text>
+		<text>For testing. How far each key is pressed, from 0 to 100: forward, back, left, right, lean left, lean right, crouch. Then your speed compared with running, and how far your eyes are above the game's crouch. While a key is pressed, the game's log gets the same, with your real speed, tilt and eye height.</text>
 	</string>
 	<string id="ui_mcm_hall_keys_walk_heading">
 		<text>Walking</text>
