@@ -2,7 +2,7 @@
 
 Walk, lean, crouch and jump by how far you press a key, in S.T.A.L.K.E.R. Anomaly and GAMMA.
 
-**In development, version 0.2.0.** Tried in GAMMA on a Keychron Q6 HE: walking, leaning, crouching and the
+**Version 0.2.0.** Tried in GAMMA on a Keychron Q6 HE: walking, leaning, crouching and the
 wind-up jump work. Other keyboards haven't been tried yet, so please say how yours does.
 
 ## What it does
@@ -23,9 +23,9 @@ Your keyboard and mouse keep working as before. A key that sends no depth behave
 ## Will my keyboard work?
 
 It has to act as an Xbox controller **while it still types**. To find out before you install anything, download
-this repository (**Code**, then **Download ZIP**), unpack it, and open `key-check.html` in Chrome or Edge. The
-check takes about a minute. It looks only at W, A, S, D, Q, E, Left Ctrl and game controllers, and it sends
-nothing.
+the [latest release](https://github.com/devinhorowitz/Hall-Effect-Keys/releases/latest), unpack it, and open
+`key-check.html` in Chrome or Edge. The check takes about a minute. It looks only at W, A, S, D, Q, E, Left Ctrl
+and game controllers, and it sends nothing.
 
 | Keyboard | Letters and depth together | Tried in the game |
 |---|---|---|
@@ -66,7 +66,7 @@ it, **fn + P + Z** back to profile 1.
 You need the [Modded Exes](https://github.com/themrdemonized/xray-monolith) and
 [MCM](https://www.moddb.com/mods/stalker-anomaly/addons/anomaly-mod-configuration-menu). GAMMA has both.
 
-1. Download this repository as a ZIP (**Code**, then **Download ZIP**).
+1. Download the ZIP of the [latest release](https://github.com/devinhorowitz/Hall-Effect-Keys/releases/latest).
 2. Install the ZIP in Mod Organizer like any other mod, and turn it on.
 3. Start the game. Your keys are at the bottom of the screen.
 
