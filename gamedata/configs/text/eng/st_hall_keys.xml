@@ -4,25 +4,25 @@
 		<text>Hall Effect Keys</text>
 	</string>
 	<string id="ui_mcm_menu_hall_keys_main">
-		<text>Walk, lean, crouch</text>
+		<text>Movement</text>
 	</string>
 	<string id="ui_mcm_menu_hall_keys_xinput">
 		<text>Xbox controller mode</text>
 	</string>
 	<string id="ui_mcm_hall_keys_about">
-		<text>How far you press a key decides how fast you walk, how far you lean and how low you crouch. It takes a keyboard that reports how far its keys are pressed. A key that doesn't works as usual.</text>
+		<text>How far you press a key decides how fast you walk, how far you lean and how low you crouch. It takes a keyboard that reports how far its keys are pressed. A key without that works as usual. Try yours out with the keys on the screen; the switch below turns them off.</text>
 	</string>
 	<string id="ui_mcm_hall_keys_full">
 		<text>Counts as fully pressed at (%)</text>
 	</string>
 	<string id="ui_mcm_hall_keys_full_desc">
-		<text>A key pressed this far counts as pressed all the way, so you don't have to push hard to run, lean or crouch fully.</text>
+		<text>A key pressed this far counts as pressed all the way, so you don't have to push hard to run, lean or crouch fully. The upper marks on the keys on the screen show it.</text>
 	</string>
 	<string id="ui_mcm_hall_keys_show">
 		<text>Show the values on screen</text>
 	</string>
 	<string id="ui_mcm_hall_keys_show_desc">
-		<text>For testing. How far each key is pressed, from 0 to 100: forward, back, left, right, lean left, lean right, crouch. Then your speed compared with running, and how far your eyes are above the game's crouch. While a key is pressed, the game's log gets the same, with your real speed, tilt and eye height.</text>
+		<text>For testing. How far each key is pressed, from 0 to 100: forward, back, left, right, lean left, lean right, crouch, jump. Then your speed, compared with the fastest you could go at that moment, and how far your eyes are below standing height. While a key is pressed, the game's log gets the same, with your real speed, tilt and eye height.</text>
 	</string>
 	<string id="ui_mcm_hall_keys_walk_heading">
 		<text>Walking</text>
@@ -37,7 +37,7 @@
 		<text>Walk up to (%)</text>
 	</string>
 	<string id="ui_mcm_hall_keys_walk_until_desc">
-		<text>You walk while the key is pressed less than this, and run when it is pressed further.</text>
+		<text>You walk while the key is pressed less than this, and run when it is pressed further. The lower marks on the keys on the screen show it.</text>
 	</string>
 	<string id="ui_mcm_hall_keys_walk_slowest">
 		<text>Slowest walk (%)</text>
@@ -50,6 +50,12 @@
 	</string>
 	<string id="ui_mcm_hall_keys_run_slowest_desc">
 		<text>Your speed when running begins, compared with the game's run. 42 is about as fast as walking.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_aim_slowest">
+		<text>Slowest while aiming (%)</text>
+	</string>
+	<string id="ui_mcm_hall_keys_aim_slowest_desc">
+		<text>Your speed at the lightest press while you aim, lean or are crouched, compared with the game's speed for that. From there it rises over the whole press.</text>
 	</string>
 	<string id="ui_mcm_hall_keys_walk_quiet">
 		<text>A light press is quiet</text>
@@ -79,19 +85,58 @@
 		<text>Height follows the key</text>
 	</string>
 	<string id="ui_mcm_hall_keys_crouch_on_desc">
-		<text>A light press crouches a little, a deeper one lower. If the game keeps you crouched after a press, you stay at that height. Only your view moves: for the game you are as tall as in its own crouch.</text>
-	</string>
-	<string id="ui_mcm_hall_keys_crouch_light">
-		<text>Light press: higher by (cm)</text>
-	</string>
-	<string id="ui_mcm_hall_keys_crouch_light_desc">
-		<text>How far above the game's crouch your eyes are at the lightest press. Under a low ceiling they stay lower.</text>
+		<text>The further you press the crouch key, the lower you go. Let go and you stand up, even if the game's own crouch is a toggle. For the game you are crouched as soon as you press the key: only your view goes down little by little.</text>
 	</string>
 	<string id="ui_mcm_hall_keys_crouch_full">
 		<text>Full press: lower by (cm)</text>
 	</string>
 	<string id="ui_mcm_hall_keys_crouch_full_desc">
 		<text>How far below the game's crouch your eyes go at a full press. 0 is the game's own crouch.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_jump_heading">
+		<text>Jumping</text>
+	</string>
+	<string id="ui_mcm_hall_keys_jump_on">
+		<text>Wind up before a jump</text>
+	</string>
+	<string id="ui_mcm_hall_keys_jump_on_desc">
+		<text>Press the jump key and you go down; let go of it fast and you jump. The deeper you pressed and the faster you let go, the higher. Let go slowly and you just stand up. If you have Ledge Grabbing and there is a ledge to climb, the key climbs it as before.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_jump_dip">
+		<text>Down at a full press (cm)</text>
+	</string>
+	<string id="ui_mcm_hall_keys_jump_dip_desc">
+		<text>How far your view goes down before the jump.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_jump_ms">
+		<text>Let go within (ms)</text>
+	</string>
+	<string id="ui_mcm_hall_keys_jump_ms_desc">
+		<text>How fast you have to let go of a fully pressed key to jump. A higher number makes it easier to jump, a lower one makes it easier to stand up without jumping.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_keys_heading">
+		<text>Keys on screen</text>
+	</string>
+	<string id="ui_mcm_hall_keys_keys">
+		<text>Show the keys</text>
+	</string>
+	<string id="ui_mcm_hall_keys_keys_desc">
+		<text>Draws your keys on the screen and fills each one as far as it is pressed, with your real speed beside them. The upper marks on a key are where a press counts as full, the lower ones where you start to run. If your keyboard leaves something out, that is written above the keys. Turn this off once everything works.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_keys_size">
+		<text>Size (%)</text>
+	</string>
+	<string id="ui_mcm_hall_keys_keys_x">
+		<text>Across the screen (%)</text>
+	</string>
+	<string id="ui_mcm_hall_keys_keys_x_desc">
+		<text>0 is the left edge, 50 the middle, 100 the right edge.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_keys_y">
+		<text>Down the screen (%)</text>
+	</string>
+	<string id="ui_mcm_hall_keys_keys_y_desc">
+		<text>0 is the top edge, 100 the bottom edge.</text>
 	</string>
 	<string id="ui_mcm_hall_keys_xinput_about">
 		<text>For keyboards that act as an Xbox controller while they still type. In your keyboard's software, put each key on a stick direction or trigger of its own. The mod sees which one it is when you press the key; if it gets one wrong, choose it here.</text>
@@ -122,6 +167,9 @@
 	</string>
 	<string id="ui_mcm_hall_keys_crouch">
 		<text>Crouch</text>
+	</string>
+	<string id="ui_mcm_hall_keys_jump">
+		<text>Jump</text>
 	</string>
 	<string id="ui_mcm_lst_hall_keys_auto">
 		<text>Automatic</text>
@@ -174,7 +222,16 @@
 	<string id="st_hall_keys_none">
 		<text>Hall Effect Keys: no keyboard with key depth found</text>
 	</string>
+	<string id="st_hall_keys_no_depth">
+		<text>%s sends a key press, but no depth. Is the keyboard's controller mode on?</text>
+	</string>
+	<string id="st_hall_keys_no_letter">
+		<text>%s sends its depth, but no key press. The keyboard has to send both.</text>
+	</string>
 	<string id="st_hall_keys_values">
-		<text>move %s %s %s %s  lean %s %s  crouch %s  speed %s%%  eyes %s cm</text>
+		<text>move %s %s %s %s  lean %s %s  crouch %s  jump %s  speed %s%%  eyes %s cm</text>
+	</string>
+	<string id="st_hall_keys_speed">
+		<text>%s m/s</text>
 	</string>
 </string_table>

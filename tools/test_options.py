@@ -5,9 +5,9 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from pretend_game import CORE, CROUCH, LOW, OPTIONS, READER, RUN, SCRIPTS, STAND, TEXTS, WALK, Game, check, near, run, source, strings  # noqa: E402
+from pretend_game import CORE, DISPLAY, LOW, OPTIONS, READER, RUN, SCRIPTS, STAND, TEXTS, WALK, Game, check, near, run, source, strings  # noqa: E402
 
-C, O, X = SCRIPTS[CORE], SCRIPTS[OPTIONS], SCRIPTS[READER]
+C, O, X, V = SCRIPTS[CORE], SCRIPTS[OPTIONS], SCRIPTS[READER], SCRIPTS[DISPLAY]
 MUTANTS = {
     "a default outside its slider": (O, 'slider("walk_until", 20, 90)', 'slider("walk_until", 60, 90)'),
     "an option without a row": (O, '        check("lean_on"),\n', ""),
@@ -22,13 +22,16 @@ MUTANTS = {
     "an empty text": (TEXTS["rus"], "<text>Наклон вправо</text>", "<text></text>"),
     "the line above the full press": (C, "n.walk_until = max(START + GAP, min(n.walk_until, n.full - 0.05))", ""),
     "needs MCM": (C, "if ui_mcm and ui_mcm.get then v", "do v"),
-    "on screen all the time": (C, "    if s.show then\n", "    do\n"),
+    "on screen all the time": (C, "    if not s[option] then return end\n", ""),
+    "a hint without a text": (V, "\"st_hall_keys_no_letter\"", "\"st_hall_keys_no_leter\""),
+    "a hint without the key's name": (TEXTS["rus"], "%s: нажатие есть", "нажатие есть"),
     "in the log all the time": (C, "if now - down_at > 300 then return end", ""),
-    "a speed from long ago": (C, "    was.x, was.z, was.at = pos.x, pos.z, now\n    if now - down_at > 300 then return end\n",
-                              "    if now - down_at > 300 then return end\n    was.x, was.z, was.at = pos.x, pos.z, now\n"),
-    "looking up hides the tilt": (C, "eye.cam_right.y / flat", "eye.cam_right.y"),
-    "the eyes above sea level": (C, "eye.cam_pos.y - pos.y", "eye.cam_pos.y"),
-    "an error in the values stops the mod": (C, "local ok, err = pcall(show, actor, state, now)", "local ok, err = true, show(actor, state, now)"),
+    "a speed from long ago": (C, "if now - pace.at < 200 then return false end", "if now - pace.at < 200 or now - down_at > 300 then return false end"),
+    "looking up hides the tilt": (C, "cam.cam_right.y / flat", "cam.cam_right.y"),
+    "the eyes above sea level": (C, "cam.cam_pos.y - actor:position().y", "cam.cam_pos.y"),
+    "an error in the values stops the mod": (C, "local ok, err = pcall(draw, ...)", "local ok, err = true, draw(...)"),
+    "the jump stays changed": (C, "actor:set_actor_jump_speed(leap.speed)", "actor:get_actor_jump_speed()"),
+    "the toggle stays off": (C, "        exec_console_cmd(\"g_crouch_toggle on\")\n", ""),
 }
 
 
@@ -72,13 +75,15 @@ def texts():
                 may.add("ui_mcm_" + r["hint"] + "_desc")
             if r.get("content"):
                 need |= {"ui_mcm_lst_" + e[2] for e in r["content"].values()}
-    need |= set(re.findall(r'translate_string\("([^"]+)"\)', source(C) + source(X)))
+    need |= set(re.findall(r'"(st_hall_keys_\w+)"', source(C) + source(X) + source(V)))
     for lang in TEXTS:
         have = strings(lang)
         check(lang + ": all there", need <= set(have), sorted(need - set(have)))
         check(lang + ": nothing left over", set(have) <= need | may, sorted(set(have) - need - may))
         check(lang + ": none is empty", all((t or "").strip() for t in have.values()), [i for i, t in have.items() if not (t or "").strip()])
-        check(lang + ": nine values on screen", (have["st_hall_keys_values"] % tuple(range(9))).count("%") == 1, have["st_hall_keys_values"])
+        check(lang + ": ten values on screen", (have["st_hall_keys_values"] % tuple(range(10))).count("%") == 1, have["st_hall_keys_values"])
+        for t in ("speed", "no_depth", "no_letter"):
+            check(lang + ": one thing to fill in", have["st_hall_keys_" + t].count("%s") == 1 and "%" not in have["st_hall_keys_" + t] % "", have["st_hall_keys_" + t])
     eng, rus = strings("eng"), strings("rus")
     check("the same texts in both", set(eng) == set(rus), sorted(set(eng) ^ set(rus)))
     check("the Russian file is Russian", sum(bool(re.search("[а-я]", t)) for t in rus.values()) >= len(rus) - 1)
@@ -93,11 +98,11 @@ def without_mcm():
 def on_screen():
     g = Game().key("W", 0.3).run(500)
     check("nothing unless asked for", g.w.screen is None, g.w.screen)
-    g = Game(options={"main/show": True}).key("W", 0.3).key("Ctrl", 0.3).run(800)
-    check("the values", re.fullmatch(r"move (29|30) 0 0 0  lean 0 0  crouch (29|30)  speed \d\d%  eyes 18 cm", g.w.screen), g.w.screen)
+    g = Game(options={"main/show": True, "main/keys": False}).key("W", 0.3).key("Ctrl", 0.3).run(800)
+    check("the values", re.fullmatch(r"move (29|30) 0 0 0  lean 0 0  crouch (29|30)  jump 0  speed 49%  eyes -11 cm", g.w.screen), g.w.screen)
 
 
-LINE = r"\[Hall Effect Keys\] keys (\d+) (\d+) (\d+) (\d+) (\d+) (\d+) (\d+), speed (\d+), eyes (-?\d+);" \
+LINE = r"\[Hall Effect Keys\] keys (\d+) (\d+) (\d+) (\d+) (\d+) (\d+) (\d+) (\d+), speed (\d+), eyes (-?\d+);" \
        r" measured ([\d.]+) m/s, tilt (-?[\d.]+), eyes (\d+); state (\d+), walk speed ([\d.]+)"
 
 
@@ -112,21 +117,21 @@ def in_the_log():
     got = lines(g.key("W", 0.3).run(1500))
     check("five lines a second", 6 <= len(got) <= 8, len(got))
     first, last = got[0], got[-1]
-    check("the keys", 29 <= last[0] <= 30 and last[1:7] == [0] * 6, last)
-    near("the speed asked for", last[7], 100 * g.speed / RUN, 0.05)
-    near("the speed measured", last[9], g.speed * 0.2)
-    check("the first line looks back 200 ms, not to the last time", first[9] > 0.2, first)
-    check("walking", int(last[12]) == 1 + 32 and last[13] == WALK, last)
-    near("the eyes", last[11], 100 * STAND, 0.01)
+    check("the keys", 29 <= last[0] <= 30 and last[1:8] == [0] * 7, last)
+    near("the speed asked for", last[8], 100 * g.speed / RUN, 0.05)
+    near("the speed measured", last[10], g.speed * 0.2)
+    check("the first line looks back 200 ms, not to the last time", first[10] > 0.2, first)
+    check("walking", int(last[13]) == 1 + 32 and last[14] == WALK, last)
+    near("the eyes", last[12], 100 * STAND, 0.01)
     n = len(g.w.log)
     for pitch in (0, 0.9, -1.2):
         g.do("W.pitch = %s" % pitch).key("W", 0).key("E", 1).run(1500)
-        near("the tilt, looking %s" % pitch, lines(g, n)[-1][10], 45 / 4, 0.01)
+        near("the tilt, looking %s" % pitch, lines(g, n)[-1][11], 45 / 4, 0.01)
     g.key("E", 0).run(600).key("Ctrl", 0.3).run(2000)
     last = lines(g, n)[-1]
-    near("the eyes in a crouch", last[11], 100 * g.w.eyes, 0.01)
-    near("as high as asked for", last[8], 100 * (g.eyes - CROUCH), 0.05)
-    g = Game(options={"main/show": True}, setup="device = nil").key("W", 0.3).run(1500)
+    near("the eyes in a crouch", last[12], 100 * g.w.eyes, 0.01)
+    near("as high as asked for", last[9], 100 * (g.eyes - STAND), 0.05)
+    g = Game(options={"main/show": True, "main/keys": False}, setup="device = nil").key("W", 0.3).run(1500)
     check("an error there stops only that", g.log.count("can't show the values") == 1 and "switched off" not in g.log, g.log)
     near("the mod goes on", g.speed, WALK * (0.5 + 0.5 * 0.2 / 0.45))
 
@@ -143,19 +148,23 @@ def any_setting_is_safe():
                     options[page + "/" + row["id"]] = r.choice([row["min"], row["max"], r.randint(row["min"], row["max"])])
                 elif row["type"] == "check":
                     options[page + "/" + row["id"]] = r.random() < 0.8
-        g = Game(options=options, setup="W.toggle.g_crouch_toggle = %s" % r.choice(["true", "false"]))
-        for _ in range(30):
-            g.key(r.choice(["W", "A", "S", "D", "Q", "E", "Ctrl", "Shift"]), r.choice([0, 0.2, 0.4, 0.6, 0.8, 1]), r.choice([20, 60, 150])).run(r.choice([60, 200]))
+        toggle = r.random() < 0.5
+        g = Game(options=options, setup="W.toggle.g_crouch_toggle = %s W.where.Space = 'rs_up' W.where.Ctrl = '%s'" % (str(toggle).lower(), r.choice(["lt", "rs_down"])))
+        for _ in range(40):
+            g.key(r.choice(["W", "A", "S", "D", "Q", "E", "Ctrl", "Shift", "Space"]), r.choice([0, 0.2, 0.4, 0.6, 0.8, 1]), r.choice([20, 60, 150])).run(r.choice([60, 200]))
         check("no error", "!" not in g.log, options, g.log)
         for f in g.frames():
             check("speed", 0 <= f["speed"] <= RUN * 2.08 + 0.001, options, f)
             check("lean", abs(f["tilt"]) <= 45.001, options, f)
             check("eyes", LOW - 0.001 <= f["eye_goal"] <= STAND + 0.001, options, f)
-            check("crouched below standing", f["box"] == 0 or f["eye_goal"] <= CROUCH + 0.351, options, f)
-        for k in ("W", "A", "S", "D", "Q", "E", "Shift"):
+            check("jump", f["y"] <= 1.26, options, f)
+        for k in ("W", "A", "S", "D", "Q", "E", "Shift", "Ctrl", "Space"):
             g.key(k, 0)
-        g.run(400)
-        check("the game's own values in the end", g.accel == WALK and g.w.look == 1, options, g.accel, g.w.look)
+        g.run(2000)
+        check("the game's own values in the end", g.accel == WALK and g.w.look == 1 and g.w.jump_speed == 6.85 and g.w.toggle.g_crouch_toggle is toggle,
+              options, g.accel, g.w.look, g.w.jump_speed, g.w.toggle.g_crouch_toggle)
+        if options["main/crouch_on"] or not toggle:
+            check("standing", not g.has("CROUCH") and abs(g.eyes - STAND) < 0.001, options, g.eyes)
 
 
 def deeper_is_faster():

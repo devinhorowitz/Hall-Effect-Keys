@@ -1,12 +1,12 @@
 -- A pretend game for the tests. The player moves by the engine's own rules (CActor in the Modded Exes'
 -- source, 2026.12.21): which keys make which state, when running turns into walking, sprinting or a
--- low crouch, and what speed, lean and eye height come of it. The mod's real scripts run on top, and
--- a pretend keyboard gives letters and controller values the way a Keychron Q6 HE does.
--- pretend_game.py loads it.
+-- low crouch, when a jump begins and ends, and what speed, lean and eye height come of it. The mod's
+-- real scripts run on top, and a pretend keyboard gives letters and controller values the way a
+-- Keychron Q6 HE does. pretend_game.py loads it.
 
 local band, bor, bnot, bxor = bit.band, bit.bor, bit.bnot, bit.bxor
 local FWD, BACK, LEFT, RIGHT, CROUCH, ACCEL = 1, 2, 4, 8, 16, 32
-local CLIMB, SPRINT, LLOOK, RLOOK = 2048, 4096, 8192, 16384
+local JUMP, FALL, LANDING, CLIMB, SPRINT, LLOOK, RLOOK = 128, 256, 512, 2048, 4096, 8192, 16384
 local MOVE, LOOK = 15, 24576
 local function has(m, f) return band(m, f) ~= 0 end
 local function without(m, f) return band(m, bnot(f)) end
@@ -17,10 +17,14 @@ W = {
     wish = 0, real = 0,                                     -- mstate_wishful, mstate_real
     walk_accel = 11.5, run = 2.41, run_back = 1.33, walk_back = 0.61, crouch = 0.45, climb = 0.5, sprint = 2.08, sprint_strafe = 0.8,
     look = 1, box = 0, boxes = {}, eyes = nil, lean = 0, speed = 0,
-    zoom = false, tired = false, air = false, ladder = false, ceiling = nil,
-    x = 3, z = 4, pitch = 0,                                -- where the player stands; how far they look up
-    ini = {}, options = {}, log = {}, console = {}, trace = {}, screen = nil, input_off = false,
-    keys = {}, queue = {}, pads = {}, lag = 0, analog = true, no_xinput = false, reads = 0,
+    zoom = false, tired = false, ladder = false, ceiling = nil,
+    air = false, dead = false,                              -- a test holds the player in the air, or kills them
+    jump_speed = 6.85, y = 0, rise = 0, landed = false,     -- how high above the ground, and how fast upward
+    jump_time = 0, jump_used = false, fall_time = 0.2, land_time = 0,       -- m_fJumpTime, m_bJumpKeyPressed, ...
+    x = 3, z = 4, drift = 0, pitch = 0,                              -- where the player stands; how far they look up
+    blocks = {},                                            -- what the level has besides ground and ceiling
+    ini = {}, options = {}, log = {}, console = {}, trace = {}, screen = nil, input_off = false, menu = false, events = {},
+    keys = {}, letters = {}, pads = {}, lag = 0, analog = true, no_xinput = false, reads = 0,
 }
 
 ---------------------------------------------------------------- the player, as CActor moves them
@@ -50,7 +54,16 @@ local function accelerated(m)                               -- isActorAccelerate
     return run and not (has(m, LOOK) or W.zoom)
 end
 
+local function in_air() return W.air or W.y > 0 end
+
 local function check_controls(wf)                           -- g_cl_CheckControls
+    if not has(W.real, FALL) and in_air() then
+        W.fall_time = W.fall_time - W.dt / 1000
+        if W.fall_time <= 0 then
+            W.fall_time = 0.2
+            W.real = without(bor(W.real, FALL), JUMP)
+        end
+    end
     local x, z = 0, 0
     if has(wf, FWD) then z = z + 1 end
     if has(wf, BACK) then z = z - 1 end
@@ -58,13 +71,19 @@ local function check_controls(wf)                           -- g_cl_CheckControl
     if has(wf, LEFT) then x = x - side end
     if has(wf, RIGHT) then x = x + side end
     W.speed = 0
-    if W.air then return end
+    if in_air() then return end
     if not has(W.real, CROUCH) and has(wf, CROUCH) then
         if has(W.real, CLIMB) then
             wf = without(wf, CROUCH)
         elseif activate(accelerated(wf) and 1 or 2) then
             W.real = bor(W.real, CROUCH)
         end
+    end
+    W.jump_time = W.jump_time - W.dt / 1000
+    if has(wf, JUMP) and not (W.tired or W.zoom or W.jump_used or has(W.real, JUMP) or W.jump_time > 0) then     -- CanJump
+        W.real = bor(W.real, JUMP)
+        W.jump_used, W.jump_time, W.rise = true, 0.3, W.ladder and 0 or W.jump_speed
+        W.send("actor_on_jump")
     end
     local keep = MOVE + ACCEL
     if has(W.real, CROUCH) then
@@ -73,13 +92,14 @@ local function check_controls(wf)                           -- g_cl_CheckControl
     end
     local can_sprint = not W.tired and not W.zoom and not has(W.real, LOOK) and has(wf, FWD)
     if has(wf, SPRINT) and not can_sprint then wf = without(wf, SPRINT) end
-    W.real = bor(without(W.real, keep + SPRINT + LOOK), band(wf, keep + SPRINT + LOOK))
+    W.real = bor(without(W.real, keep + SPRINT), band(wf, keep + SPRINT))
     if not has(W.real, FWD) or has(W.real, CROUCH + CLIMB) or not accelerated(wf) then
         W.real = without(W.real, SPRINT)
         if not (has(W.real, CROUCH) and not has(wf, CROUCH)) then W.wish = without(W.wish, SPRINT) end
     end
-    local length = math.sqrt(x * x + z * z)
-    if not has(W.real, MOVE) or length == 0 then return end
+    if z == 0 then W.real = without(W.real, FWD + BACK) end  -- opposite keys
+    if x == 0 then W.real = without(W.real, LEFT + RIGHT) end
+    if not has(W.real, MOVE) then return end
     local scale = W.walk_accel
     if accelerated(W.real) and not W.tired and not W.zoom then
         scale = scale * (has(W.real, BACK) and W.run_back or W.run)
@@ -95,7 +115,37 @@ local function check_controls(wf)                           -- g_cl_CheckControl
     W.speed = scale
 end
 
+local function fly()                                        -- g_Physics
+    local t, was_up = W.dt / 1000, W.held_up
+    W.held_up = W.air
+    W.landed = was_up and not W.air
+    if W.air or (W.y == 0 and W.rise == 0) then return end
+    W.y, W.rise = W.y + W.rise * t - 9.81 * t * t, W.rise - 19.62 * t
+    local top = W.ceiling and math.max(0, W.ceiling - W.boxes[W.box].high)
+    if top and W.y > top then W.y, W.rise = top, math.min(0, W.rise) end
+    if W.y <= 0 then W.y, W.rise, W.landed = 0, 0, true end
+end
+
 local function validate()                                   -- g_cl_ValidateMState
+    local look = band(W.wish, LOOK)
+    W.real = bor(without(W.real, LOOK), look == LOOK and 0 or look)
+    if has(W.real, JUMP + FALL + LANDING) then W.real = without(W.real, LOOK) end
+    if has(W.real, LANDING) then
+        W.land_time = W.land_time - W.dt / 1000
+        if W.land_time <= 0 then W.real = without(W.real, LANDING + FALL + JUMP) end
+    end
+    if W.landed then
+        if has(W.real, FALL) then
+            W.real, W.land_time = bor(W.real, LANDING), 0.1
+            W.send("actor_on_land")
+        end
+        W.jump_used, W.jump_time = true, 0.3
+        W.real = without(W.real, FALL + JUMP)
+    end
+    if not has(W.wish, JUMP) then W.jump_used = false end
+    if not in_air() and has(W.real, JUMP) and 0.3 - W.jump_time > 0.1 then
+        W.real, W.jump_time = without(W.real, JUMP), 0.3
+    end
     if W.ladder then
         W.real = without(bor(W.real, CLIMB), SPRINT)
     else
@@ -115,11 +165,11 @@ W.send = send
 
 local function update()                                     -- shedule_Update
     check_controls(W.wish)
-    local tilt = has(W.real, LLOOK) and -45 or has(W.real, RLOOK) and 45 or 0
-    if has(W.real, LLOOK) and has(W.real, RLOOK) then tilt = 0 end
-    W.tilt = tilt * W.look
+    W.tilt = (has(W.real, LLOOK) and -45 or has(W.real, RLOOK) and 45 or 0) * W.look
     W.lean = W.lean + (W.tilt - W.lean) * math.min(1, 0.008 * W.dt)
-    W.x, W.z = W.x + W.speed * 0.2 * W.dt / 1000 * 0.6, W.z + W.speed * 0.2 * W.dt / 1000 * 0.8     -- 0.2: made up
+    if not in_air() then W.drift = W.speed * 0.2 end        -- meters a second; the 0.2 is made up
+    W.x, W.z = W.x + W.drift * W.dt / 1000 * 0.6, W.z + W.drift * W.dt / 1000 * 0.8
+    fly()
     validate()
     W.wish = without(W.wish, MOVE)
     if not W.toggle.g_crouch_toggle then W.wish = without(W.wish, CROUCH) end
@@ -130,7 +180,7 @@ local function update()                                     -- shedule_Update
         W.started = true
         send("actor_on_first_update")
     end
-    send("actor_on_update")
+    if not W.dead then send("actor_on_update") end
     -- the camera goes to the height of the box in use, a little every frame
     W.eye_goal = tonumber(W.ini.camera_height_factor) * (W.aabb.high - W.aabb.low - 0.05)
     W.eyes = W.eyes and W.eyes + (W.eye_goal - W.eyes) * 0.004 * W.dt or W.eye_goal
@@ -138,12 +188,12 @@ end
 
 ---------------------------------------------------------------- the keys, as the engine hands them on
 
-ACTIONS = { "kCROUCH", "kACCEL", "kSPRINT_TOGGLE", "kFWD", "kBACK", "kL_STRAFE", "kR_STRAFE", "kL_LOOKOUT", "kR_LOOKOUT", "kUSE" }
+ACTIONS = { "kCROUCH", "kACCEL", "kSPRINT_TOGGLE", "kFWD", "kBACK", "kL_STRAFE", "kR_STRAFE", "kL_LOOKOUT", "kR_LOOKOUT", "kUSE", "kJUMP" }
 key_bindings = {}
 for i, name in ipairs(ACTIONS) do key_bindings[name] = i + 4 end
 KEYS = { W = 17, S = 31, A = 30, D = 32, Q = 16, E = 18, Ctrl = 29, Shift = 42, X = 45, Up = 200, F = 33, Space = 57 }
 W.bind = { kFWD = { 17, 200 }, kBACK = { 31, 0 }, kL_STRAFE = { 30, 0 }, kR_STRAFE = { 32, 0 }, kL_LOOKOUT = { 16, 0 }, kR_LOOKOUT = { 18, 0 },
-    kCROUCH = { 29, 0 }, kSPRINT_TOGGLE = { 42, 0 }, kACCEL = { 0, 0 }, kUSE = { 33, 0 } }
+    kCROUCH = { 29, 0 }, kSPRINT_TOGGLE = { 42, 0 }, kACCEL = { 0, 0 }, kUSE = { 33, 0 }, kJUMP = { 57, 0 } }
 
 function dik_to_bind(dik)
     for _, name in ipairs(ACTIONS) do
@@ -161,12 +211,21 @@ function bind_to_dik(action, ...)
     end
 end
 
+-- level_input.script asks the scripts first, and has one table for their answers
+local flags = {}
+local function allowed(name, dik)
+    flags.ret_value = true
+    send(name, dik, dik_to_bind(dik), W.input_off, flags)
+    return flags.ret_value and not W.input_off
+end
+
 local function press(dik)
-    if W.input_off then return end
+    if not allowed("on_before_key_press", dik) then return end
     send("on_key_press", dik)
     if W.menu then return end
     local a = dik_to_bind(dik)
-    if a == key_bindings.kSPRINT_TOGGLE and W.toggle.g_sprint_toggle then
+    if a == key_bindings.kJUMP then W.wish = bor(W.wish, JUMP)
+    elseif a == key_bindings.kSPRINT_TOGGLE and W.toggle.g_sprint_toggle then
         if W.toggle.g_walk_toggle then W.wish = without(W.wish, ACCEL) end
         if W.toggle.g_crouch_toggle then W.wish = without(W.wish, CROUCH) end
         W.wish = bxor(W.wish, SPRINT)
@@ -180,8 +239,13 @@ local HOLD = { kFWD = FWD, kBACK = BACK, kL_STRAFE = LEFT, kR_STRAFE = RIGHT, kC
     kSPRINT_TOGGLE = SPRINT, kL_LOOKOUT = LLOOK, kR_LOOKOUT = RLOOK }
 local TOGGLE = { kCROUCH = "g_crouch_toggle", kACCEL = "g_walk_toggle", kSPRINT_TOGGLE = "g_sprint_toggle",
     kL_LOOKOUT = "g_lookout_toggle", kR_LOOKOUT = "g_lookout_toggle" }
+local function release(dik)
+    if not allowed("on_before_key_release", dik) then return end
+    send("on_key_release", dik)
+    if not W.menu and dik_to_bind(dik) == key_bindings.kJUMP then W.wish = without(W.wish, JUMP) end
+end
 local function hold(dik)
-    if W.input_off then return end
+    if not allowed("on_before_key_hold", dik) then return end
     send("on_key_hold", dik)
     if W.menu then return end
     for name, bits in pairs(HOLD) do
@@ -191,10 +255,10 @@ end
 
 ---------------------------------------------------------------- the keyboard
 
--- moves a key to a depth (0 to 1) within so many ms; its letter comes and goes at "point"
-function W.move_key(name, depth, ms, point)
+-- moves a key to a depth (0 to 1) within so many ms; its letter comes at "point" and goes below "off"
+function W.move_key(name, depth, ms, point, off)
     local k = W.keys[name] or { at = 0, letter = false }
-    k.goal, k.rate, k.point = depth, math.abs(depth - k.at) / math.max(1, ms or 60), point or 0.12
+    k.goal, k.rate, k.point, k.off = depth, math.abs(depth - k.at) / math.max(1, ms), point, off
     W.keys[name] = k
 end
 
@@ -221,34 +285,38 @@ local function controller()
     return { lt = math.floor(d("lt") * 255), rt = math.floor(d("rt") * 255), lx = lx, ly = ly, rx = rx, ry = ry }
 end
 
-local function input()
+local function input()                                      -- CInput: what has changed, then every key that is down
+    local down, changed = {}, {}
+    W.letters = {}
     for name, k in pairs(W.keys) do
         local step = k.rate * W.dt
         k.at = math.abs(k.goal - k.at) <= step and k.goal or k.at + (k.goal > k.at and step or -step)
-        local letter = k.at >= k.point
-        if letter ~= k.letter then
-            k.letter = letter
-            if letter then press(KEYS[name]) end
+        local letter = k.at >= (k.letter and k.off or k.point)
+        if letter ~= k.letter then changed[#changed + 1] = KEYS[name] end
+        k.letter = letter
+        if letter then
+            down[#down + 1] = KEYS[name]
+            W.letters[KEYS[name]] = true
         end
     end
-    local down = {}
-    for name, k in pairs(W.keys) do if k.letter then down[#down + 1] = KEYS[name] end end
+    table.sort(changed)
     table.sort(down)
     -- lag > 0: the values come that many frames after the letters
     W.pad_log = W.pad_log or {}
     table.insert(W.pad_log, controller())
     if #W.pad_log > 4 then table.remove(W.pad_log, 1) end
+    for _, dik in ipairs(changed) do (W.letters[dik] and press or release)(dik) end
     for _, dik in ipairs(down) do hold(dik) end
 end
 
 function W.frame()
     W.now = W.now + W.dt
     axr_main.weapon_is_zoomed = W.zoom
+    input()
     update()
     if W.after_update then W.after_update() end
     W.trace[#W.trace + 1] = { t = W.now, speed = W.speed, real = W.real, box = W.box, eyes = W.eyes, eye_goal = W.eye_goal, tilt = W.tilt,
-        lean = W.lean, accel = W.walk_accel }
-    input()
+        lean = W.lean, accel = W.walk_accel, y = W.y }
 end
 
 ---------------------------------------------------------------- what scripts see
@@ -283,7 +351,14 @@ function get_console_cmd(kind, name)
     assert(kind == 1 and W.toggle[name] ~= nil, "unknown console variable " .. tostring(name))
     return W.toggle[name]
 end
+function key_state(dik) return W.letters[dik] and 1 or 0 end
 function exec_console_cmd(cmd)
+    local toggle, to = cmd:match("^(g_%a+_toggle) (o%a+)$")
+    if toggle then
+        assert(W.toggle[toggle] ~= nil and (to == "on" or to == "off"), cmd)
+        W.toggle[toggle] = to == "on"
+        return
+    end
     W.console[#W.console + 1] = cmd
     local verb, action, key = cmd:match("^(%S+) (%S+) ?(%S*)$")
     assert(action == "accel", cmd)
@@ -293,24 +368,62 @@ function exec_console_cmd(cmd)
 end
 level = {
     actor_moving_state = function() return W.real end,
+    press_action = function(dik) press(dik) end,
     hold_action = function(dik) hold(dik) end,
+    release_action = function(dik) release(dik) end,
 }
+function GetEvent(name) return W.events[name] end
 local function vec(x, y, z)
     return { x = x or 0, y = y or 0, z = z or 0, set = function(self, a, b, c) self.x, self.y, self.z = a, b, c return self end }
 end
 vector = vec
+-- Something solid ahead of the player, from this far to that far away and between two heights above the ground.
+function W.block(near, far, low, high, material, upright)
+    W.blocks[#W.blocks + 1] = { near = W.z + near, far = W.z + far, low = 10 + low, high = 10 + high, material = material, upright = upright }
+end
+-- The level is as seen from the side: along z, where the player looks, and up. The ground is 10 m up. As in
+-- the game, a ray that starts inside of something doesn't see it from there.
+local function cast(z, y, dz, dy, range)
+    local nearest, hit, normal
+    local function try(b)
+        local enter, leave, front = -math.huge, math.huge, false
+        for _, a in ipairs({ { z, dz, b.near, b.far }, { y, dy, b.low, b.high } }) do
+            local at, way, from, to = a[1], a[2], a[3], a[4]
+            if math.abs(way) < 1e-6 then
+                if at <= from or at >= to then return end
+            else
+                local one, two = (from - at) / way, (to - at) / way
+                if math.min(one, two) > enter then enter, front = math.min(one, two), a[1] == z and way == dz end
+                leave = math.min(leave, math.max(one, two))
+            end
+        end
+        if enter > 0 and enter <= leave and enter <= range and enter < (nearest or math.huge) then
+            nearest, hit, normal = enter, b, front and 0 or b.upright or 1
+        end
+    end
+    try({ near = -1e9, far = 1e9, low = -1e9, high = 10, material = "default" })
+    if W.ceiling then try({ near = -1e9, far = 1e9, low = 10 + W.ceiling, high = 1e9, material = "default" }) end
+    for _, b in ipairs(W.blocks) do try(b) end
+    return nearest, hit, normal
+end
 function ray_pick()
     local r = {}
     function r:set_flags(f) self.flags = f end
     function r:set_range(v) self.range = v end
-    function r:set_position(v) self.y = v.y end
-    function r:set_direction(v) assert(v.x == 0 and v.y == 1 and v.z == 0) end
-    function r:query()
-        assert(self.flags == 2)
-        self.d = W.ceiling and W.ceiling + 10 - self.y          -- the player stands 10 m up
-        return self.d ~= nil and self.d >= 0 and self.d <= self.range
+    function r:set_position(v) self.y, self.z = v.y, v.z end
+    function r:set_direction(v)
+        assert(math.abs(v.x * v.x + v.y * v.y + v.z * v.z - 1) < 1e-4, "not a direction")
+        self.dy, self.dz = v.y, v.z
     end
-    function r:get_distance() return self.d end
+    function r:query()
+        assert(self.flags == 2 and self.range > 0)
+        W.rays = (W.rays or 0) + 1
+        self.d, self.hit, self.up = cast(self.z, self.y, self.dz, self.dy, self.range)
+        return self.d ~= nil
+    end
+    function r:get_distance() return self.d or 0 end
+    function r:get_normal() return vec(0, self.up, math.sqrt(1 - self.up ^ 2)) end
+    function r:get_result() return { material_name = "materials\\" .. (self.hit and self.hit.material or "default") } end
     return r
 end
 function system_ini()
@@ -322,21 +435,106 @@ function system_ini()
 end
 function device()                                           -- the camera: it tilts by a quarter of the lean (cam_Update)
     local tilt, up = math.rad(W.lean / 4), W.pitch
-    return { cam_pos = vec(W.x, 10 + (W.eyes or 0), W.z), cam_dir = vec(0, math.sin(up), math.cos(up)),
-        cam_right = vec(math.cos(tilt), math.sin(tilt) * math.cos(up), -math.sin(tilt) * math.sin(up)) }
+    return { cam_pos = vec(W.x, 10 + W.y + (W.eyes or 0), W.z), cam_dir = vec(0, math.sin(up), math.cos(up)),
+        cam_right = vec(math.cos(tilt), math.sin(tilt) * math.cos(up), -math.sin(tilt) * math.sin(up)), width = W.width, height = W.height }
 end
 axr_main = { weapon_is_zoomed = false }
-actor_menu = { set_msg = function(kind, text, seconds) assert(kind == 1 and seconds < 1) W.screen = text end }
+actor_menu = {
+    set_msg = function(kind, text, seconds) assert(kind == 1 and seconds < 1) W.screen = text end,
+    is_hud_free = function() return not W.menu end,
+}
 game = { translate_string = function(id) return W.strings[id] or id end }
+function W.die()
+    send("actor_on_before_death", 0, { ret_value = true })
+    W.dead = true
+end
 db = { actor = {
-    position = function() return vec(W.x, 10, W.z) end,
+    alive = function() return not W.dead end,
+    position = function() return vec(W.x, 10 + W.y, W.z) end,
     get_actor_walk_accel = function() return W.walk_accel end,
     set_actor_walk_accel = function(_, v) W.walk_accel = v end,
     get_actor_run_coef = function() return W.run end,
     get_actor_lookout_coef = function() return W.look end,
     set_actor_lookout_coef = function(_, v) W.look = v end,
+    get_actor_jump_speed = function() return W.jump_speed end,
+    set_actor_jump_speed = function(_, v) W.jump_speed = v end,
     set_actor_box_y_offset = function(_, n, offset) set_box(n, offset) end,
 } }
+
+---------------------------------------------------------------- windows
+
+-- The interface is 1024 by 768 on every screen. A window belongs to the one it is attached to, which
+-- also takes it down. The game crashes if one that is still shown goes away while a level ends.
+W.width, W.height, W.windows = 2560, 1440, {}
+local function whole(v) return type(v) == "number" and v == math.floor(v) end
+local Window = {}
+Window.__index = Window
+W.changes = 0                                               -- how often a script has changed a window
+function Window:SetAutoDelete(b) self.auto = b end
+function Window:SetWndPos(v) assert(v.vector2) self.x, self.y, W.changes = v.x, v.y, W.changes + 1 end
+function Window:SetWndSize(v) assert(v.vector2) self.w, self.h, W.changes = v.x, v.y, W.changes + 1 end
+function Window:Show(b) assert(type(b) == "boolean") self.shown, W.changes = b, W.changes + 1 end
+function Window:Enable(b) self.enabled = b end
+function Window:AttachChild(w)
+    assert(w.auto and not w.parent, "nobody would take this window down")
+    w.parent = self
+    self.children[#self.children + 1] = w
+end
+local Picture = setmetatable({}, Window)
+Picture.__index = Picture
+function Picture:InitTexture(name) assert(W.textures[name], "no texture " .. name) self.texture = name end
+function Picture:SetStretchTexture(b) self.stretch = b end
+function Picture:SetTextureColor(c) self.color, W.changes = c, W.changes + 1 end
+local Text = setmetatable({}, Window)
+Text.__index = Text
+function Text:SetFont(f) assert(f.line) self.font = f end
+function Text:SetText(t) assert(type(t) == "string") self.text, W.changes = t, W.changes + 1 end
+function Text:SetTextColor(c) self.color = c end
+function Text:SetTextComplexMode(b) self.wraps = b end
+function Text:SetTextAlignment(n) self.across = n end
+function Text:SetVTextAlignment(n) self.down = n end
+local function class(kind)
+    return function() return setmetatable({ x = 0, y = 0, w = 0, h = 0, shown = true, enabled = true, children = {} }, kind) end
+end
+CUIScriptWnd, CUIStatic, CUITextWnd = class(Window), class(Picture), class(Text)
+function vector2() return { vector2 = true, x = 0, y = 0, set = function(self, x, y) self.x, self.y = x, y return self end } end
+function GetARGB(a, r, g, b)
+    for _, v in ipairs({ a, r, g, b }) do assert(whole(v) and v >= 0 and v <= 255) end
+    return string.format("%d,%d,%d,%d", a, r, g, b)
+end
+-- line height in the interface's units; the width of a letter is about half of that
+function GetFontLetterica16Russian() return { line = 16 } end
+function GetFontLetterica18Russian() return { line = 16.5 } end
+function GetFontLetterica25() return { line = 26 } end
+function get_hud()
+    return {
+        AddDialogToRender = function(_, w)
+            for _, there in ipairs(W.windows) do assert(there ~= w) end
+            w.shown = true
+            W.windows[#W.windows + 1] = w
+        end,
+        RemoveDialogToRender = function(_, w)
+            for i, there in ipairs(W.windows) do if there == w then w.shown = false table.remove(W.windows, i) return end end
+        end,
+    }
+end
+W.names = { [17] = "W", [31] = "S", [30] = "A", [32] = "D", [16] = "Q", [18] = "E", [29] = "Ctrl", [57] = "Space", [33] = "F", [200] = "Up" }
+function dik_to_keyname(dik, here) assert(here == true) return W.names[dik] end
+function W.look_at_screen()
+    local seen = {}
+    local function look(w, x, y)
+        if not w.shown then return end
+        x, y = x + w.x, y + w.y
+        if w.texture or w.text then
+            assert(w.w > 0 and w.h > 0 and (w.text or w.stretch), "nothing to see")
+            seen[#seen + 1] = { x = x, y = y, w = w.w, h = w.h, texture = w.texture, text = w.text, color = w.color,
+                line = w.font and w.font.line, across = w.across, down = w.down }
+        end
+        for _, c in ipairs(w.children) do look(c, x, y) end
+    end
+    for _, w in ipairs(W.windows) do look(w, 0, 0) end
+    return seen
+end
 
 -- MCM: the options' defaults come from the scripts' own pages; W.options has what the player changed
 W.defs = {}
@@ -345,6 +543,10 @@ ui_mcm = { get = function(path)
     local v = W.options[path]
     if v == nil then return W.defs[path] end
     return v
+end, get_mod_key = function(n)                              -- 0: neither Shift nor Ctrl nor Alt is down
+    local shift, ctrl, alt = W.letters[42], W.letters[29], W.letters[56]
+    if n == 0 then return not (shift or ctrl or alt) end
+    return ({ shift, ctrl, alt })[n] == true
 end }
 
 function W.load(name, source)

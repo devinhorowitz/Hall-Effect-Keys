@@ -1,17 +1,17 @@
 --[[
-    Hall Effect Keys: walk, lean and crouch by how far a key is pressed.
+    Hall Effect Keys: walk, lean, crouch and jump by how far a key is pressed.
     https://github.com/devinhorowitz/Hall-Effect-Keys
 
     The letters stay in charge. The game moves, leans and crouches because a key is down, as it
-    always did; this script only adds how far it is down, and only while it is. A key that sends no
-    depth counts as pressed all the way.
+    always did; this script only adds how far it is down. A key that has never shown a depth is left
+    to the game.
 
     Where the depth comes from is up to the readers, one file for each way of reading a keyboard
     (hall_keys_xinput_mcm.script reads Xbox controllers). docs/ADD-A-KEYBOARD.md shows how to write
     one; nothing in this file has to change for it.
 ]]
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 DEFAULTS = {                    -- the options page takes them from here
     full = 85,                  -- % of the way down that counts as all the way
@@ -20,20 +20,30 @@ DEFAULTS = {                    -- the options page takes them from here
     walk_until = 55,            -- % of the way down: walk below, run above
     walk_slowest = 50,          -- % of the game's walking speed at the lightest press
     run_slowest = 60,           -- % of the game's running speed just above the line
+    aim_slowest = 30,           -- % of the game's speed while aiming, leaning or crouched, at the lightest press
     walk_quiet = true,          -- a light press walks for the game too, so it is quiet
     lean_on = true,
     lean_least = 15,            -- % of the game's lean at the lightest press
     crouch_on = true,
-    crouch_light = 25,          -- cm above the game's crouch at the lightest press
     crouch_full = 0,            -- cm below the game's crouch at a full press
+    jump_on = false,            -- the jump key winds up on the way down and jumps when let go of
+    jump_dip = 25,              -- cm the eyes go down at a full press
+    jump_ms = 250,              -- a full press let go of within this time is a jump
+    keys = true,                -- the keys on screen, hall_keys_display.script: to try out a keyboard at once
+    keys_size = 100,
+    keys_x = 50,                -- % of the way across and down the screen
+    keys_y = 97,
 }
 
 local START = 0.1               -- the depth at which every range begins: about where the letter comes
 local GAP = 0.05                -- running turns back into walking this far below the line ...
 local SETTLE_MS = 100           -- ... and only after this long, so a key on its way up doesn't count
 local LATE_MS = 150             -- depth and letter may miss each other by this much
-local CROUCHED_SLOWEST = 0.4    -- speed at the lightest press while crouched
-local TAIL_MS = 60              -- letting go is not a light press: twice this long, the deepest point counts
+local BLIND_MS = 600            -- a press this long that shows no depth at all: the key has none any more
+local TAIL_MS = 60              -- letting go of a lean is not a light one: twice this long, the deepest point counts
+local LEAST_WIND = 0.25         -- a jump takes at least this deep a press ...
+local LEAST_JUMP = 0.25         -- ... and is at least this share of the game's jump, in height
+local JUMP_MS = 300             -- how long a jump may wait for the game to allow it, right after landing
 local SEARCH_MS = 2000          -- no keyboard found: look again after this long
 
 local HIDDEN_KEY, HIDDEN_NAME = 1077, "kCUSTOM77"   -- a key the game knows and no keyboard has
@@ -43,9 +53,9 @@ local EYE_BOX = 3               -- the player's spare box, see configs/mod_syste
 local OTHERS = { "dlac", "dynamic_leans_and_crouch" }
 
 -- the player's state, as level.actor_moving_state() gives it (actor_move_states in _g.script)
-local CROUCH, WALK, CLIMB, SPRINT, LOOKOUT = 16, 32, 2048, 4096, 24576
+local CROUCH, WALK, JUMP, FALL, CLIMB, SPRINT, LOOKOUT = 16, 32, 128, 256, 2048, 4096, 24576
 
-local abs, floor, max, min = math.abs, math.floor, math.max, math.min
+local abs, floor, max, min, sqrt = math.abs, math.floor, math.max, math.min, math.sqrt
 local function has(state, flag) return bit_and(state, flag) ~= 0 end
 local function ramp(d, from, to) return max(0, min(1, (d - from) / (to - from))) end
 
@@ -53,22 +63,39 @@ local s                         -- the settings in use; nil while no player is i
 local off = false               -- after an error: the game's own way from then on
 local frame = 0                 -- counts the player's updates; the keys come in between
 
+-- Pressing a key for the game runs every other mod's scripts too, and an error of theirs must not be
+-- caught, or blamed, here. So it is noted, and done outside of guarded(), at the end. ours is the frame
+-- in which that goes on: this script doesn't listen to itself.
+local todo, ours = {}, -1
+local function later(action, what)
+    todo[#todo + 1] = action
+    todo[#todo + 1] = what
+end
+
 ---------------------------------------------------------------- how far each key is down
 
-local PARTS = { "forward", "back", "left", "right", "lean_left", "lean_right", "crouch" }
-local depths = {}               -- part -> 0 to 1
+local PARTS = { "forward", "back", "left", "right", "lean_left", "lean_right", "crouch", "jump" }
+local depths, last = {}, {}     -- part -> 0 to 1: now, and one frame ago
 for i = 1, #PARTS do depths[PARTS[i]] = 0 end
+local down = {}                 -- part -> the last frame its letter was down; nil once that has ended
+local keys = {}                 -- key code -> what is known about its depth
 local readers, reader = {}, nil
 local read_at, next_search = -1, 0
 
 -- For the readers. A reader is a table with
 --   name                a few words for the log
---   poll(depths, held)  puts 0 to 1 into depths.forward, .back, .left, .right, .lean_left, .lean_right
---                       and .crouch, and returns true if its keyboard is there. held is the one of
---                       these whose key is down right now. It is nil while none of them has been for
---                       a moment, so what the reader sees then is a keyboard at rest.
+--   poll(depths, held)  puts 0 to 1 into depths.forward, .back, .left, .right, .lean_left, .lean_right,
+--                       .crouch and .jump, and returns true if its keyboard is there. held is one of
+--                       these whose key is down, one without a depth if there is any, or nil if none is
+--                       down; even then a finger may lie on one.
+--                       Where a deeper key hides another, the hidden one is minus the depth of the deeper:
+--                       it counts as it was before, but no deeper than that.
 function add_reader(r)
     readers[#readers + 1] = r
+end
+
+local function is_down(part)
+    return (down[part] or -2) >= frame - 1
 end
 
 local function ask(r, held)
@@ -81,12 +108,15 @@ local function ask(r, held)
     return ok and there
 end
 
--- at most once a frame: while one of the seven keys is down, and now and then while none is
+-- at most once a frame: while one of the keys is down, and now and then while none is
 local function read(now, held)
     if read_at == frame then return end
     read_at = frame
+    for i = 1, held and #PARTS or 0 do
+        if is_down(PARTS[i]) and last[PARTS[i]] == 0 then held = PARTS[i] end
+    end
     if reader and not ask(reader, held) then
-        reader, next_search = nil, now + SEARCH_MS
+        reader, next_search, keys = nil, now + SEARCH_MS, {}
     end
     if not reader and now >= next_search then
         next_search = now + SEARCH_MS
@@ -99,13 +129,44 @@ local function read(now, held)
         end
     end
     for i = 1, #PARTS do
-        local d = reader and tonumber(depths[PARTS[i]]) or 0
-        depths[PARTS[i]] = d == d and max(0, min(1, d)) or 0
+        local part = PARTS[i]
+        local d = reader and tonumber(depths[part]) or 0
+        if d < 0 then d = is_down(part) and min(last[part], -d) or 0 end
+        depths[part] = d == d and max(0, min(1, d)) or 0
+        last[part] = depths[part]
     end
 end
 
+local function any_depth()
+    for i = 1, #PARTS do
+        if depths[PARTS[i]] > 0 then return true end
+    end
+    return false
+end
+
+-- True for a key that has shown a depth. From then on 0 is its lightest press: under a finger that only
+-- rests on a key the depth can be 0 while the letter stays. A key that has never shown one is the game's,
+-- and so are all of them again after a whole press without any: the keyboard is in another profile.
+local function has_depth(dik, part, now)
+    local k = keys[dik] or { held = -1000 }
+    keys[dik] = k
+    if now - k.held > LATE_MS then k.began, k.shown = now, false end
+    k.held = now
+    if depths[part] > 0 then
+        k.known, k.shown = true, true
+    elseif k.known and not k.shown and now - k.began > BLIND_MS and not any_depth() then
+        keys, k.known = {}, false
+    end
+    return k.known
+end
+
+-- false for a key that another script presses for the player
+local function by_hand(dik)
+    return not key_state or key_state(dik) == 1
+end
+
 -- The deepest point of the last tenth of a second. On the way up a key passes every lighter depth
--- before its letter ends; without this, letting go would end a lean or a crouch as a light one.
+-- before its letter ends; without this, letting go would end a lean as a light one.
 local function deepest(t, d, now)
     local age = now - (t.since or -1000)
     if age > TAIL_MS then
@@ -118,10 +179,9 @@ end
 
 ---------------------------------------------------------------- walking
 
-local walk = { depth = 0, seen = -1000, blind = -1000, light = false, shown = 1 }
-local dirs = { forward = {}, back = {}, left = {}, right = {} }
+local walk = { blind = -1, light = false, shown = 0 }
 local sprint_at = -1000
-local duck = { wait = -1000 }   -- the crouch, below
+local duck = { wait = -1000, frame = -2, eyes = 0 }     -- the crouch, below
 
 -- The game's walking speed times a scale, for the one update that follows; on_update puts it back. So
 -- other mods that read or change the speed find the game's own. If one did save ours in between and
@@ -137,35 +197,22 @@ local function restore_speed(actor)
     if walk.mine and abs(actor:get_actor_walk_accel() - walk.mine) < 0.001 then actor:set_actor_walk_accel(walk.base) end
 end
 
--- One of the four directions is down. Sets the speed; true when the walk key has to be held as well.
-local function move(actor, part, now)
+-- One of the four directions is down: sets the speed, and for a light press holds the walk key as well.
+local function move(actor, dik, part, now)
     walk.frame = frame
-    local dir = dirs[part]
-    if depths[part] > 0 or now - (dir.held or -1000) > LATE_MS then dir.good = now end
-    dir.held = now
-    if now - dir.good > LATE_MS then walk.blind = now end               -- down for a while without a depth: it has none
-
-    local d = max(depths.forward, depths.back, depths.left, depths.right)
-    if d > 0 then
-        walk.depth, walk.seen = d, now
-    elseif now - walk.seen < LATE_MS then
-        d = walk.depth                                                  -- the depth ends a moment before the letter
+    if not (by_hand(dik) and has_depth(dik, part, now)) then walk.blind = frame end
+    local d, state = 0, level.actor_moving_state()
+    for i = 1, 4 do
+        if is_down(PARTS[i]) then d = max(d, depths[PARTS[i]]) end      -- the deepest of the four
     end
-    local state = level.actor_moving_state()
-    if d == 0 or now - walk.blind < LATE_MS or has(state, SPRINT) or has(state, CLIMB) or now - sprint_at < 400 then
+    if walk.blind >= frame - 1 or has(state, SPRINT) or has(state, CLIMB) or now - sprint_at < 400 then
         d = 1                                                           -- all the way: the game's own speed
-    end
-
-    if has(state, CROUCH) then
-        walk.light, walk.since = false, nil
-        walk.shown = CROUCHED_SLOWEST + (1 - CROUCHED_SLOWEST) * ramp(d, START, s.full)
-        set_speed(actor, walk.shown)
-        return false                                                    -- walking while crouched is low crouch
     end
 
     -- the speed as a share of the game's running speed
     local run = actor:get_actor_run_coef()
-    if d >= s.walk_until or (not walk.light and d >= s.walk_until - GAP) then
+    walk.runs = d >= s.walk_until or (walk.runs and d >= s.walk_until - GAP)
+    if walk.runs then
         walk.light, walk.since = false, nil
         walk.shown = s.run_slowest + (1 - s.run_slowest) * ramp(d, s.walk_until, s.full)
     else
@@ -173,12 +220,23 @@ local function move(actor, part, now)
         walk.light = walk.light or now - walk.since >= SETTLE_MS
         walk.shown = (s.walk_slowest + (1 - s.walk_slowest) * ramp(d, START, s.walk_until)) / run
     end
-    -- the walk key right after the crouch key would make the crouch a low one
-    local quiet = walk.light and walk.key ~= nil and now >= duck.wait
-    -- where the game walks anyway (aiming, leaning, too tired to run), the share is of that speed, at most all of it
-    local walks = quiet or has(state, LOOKOUT) or axr_main.weapon_is_zoomed or (has(state, WALK) and walk.held ~= frame - 1)
-    set_speed(actor, walks and min(1, walk.shown * run) or walk.shown)
-    return quiet
+    -- the walk key makes a crouch a low one, whether it has begun or not
+    local crouched = has(state, CROUCH)
+    local quiet = walk.light and walk.key ~= nil and not crouched and now >= duck.wait and duck.frame < frame - 1
+
+    if crouched or has(state, LOOKOUT) or axr_main.weapon_is_zoomed then
+        -- the game doesn't run here, however deep the press: all of it is for this one speed
+        walk.shown = s.aim_slowest + (1 - s.aim_slowest) * ramp(d, START, s.full)
+        set_speed(actor, walk.shown)
+    else
+        -- where the game walks (too tired to run, or a walk key) the share is of that speed, at most all of it
+        local walks = quiet or (has(state, WALK) and walk.held ~= frame - 1)
+        set_speed(actor, walks and min(1, walk.shown * run) or walk.shown)
+    end
+    if quiet and walk.held ~= frame then
+        walk.held = frame
+        later(level.hold_action, walk.key)
+    end
 end
 
 -- The key that makes the game walk: the player's own, or else a hidden one while a game is loaded.
@@ -203,16 +261,16 @@ local function straighten(actor)
     end
 end
 
-local function lean(actor, part, now)
+local function lean(actor, dik, part, now)
     tilt.frame = frame
     if tilt.part ~= part then tilt.part, tilt.since = part, nil end
+    if not (by_hand(dik) and has_depth(dik, part, now)) then return straighten(actor) end
     local d = deepest(tilt, depths[part], now)
-    if d == 0 then return straighten(actor) end
     tilt.base = tilt.base or actor:get_actor_lookout_coef()
     actor:set_actor_lookout_coef(tilt.base * (s.lean_least + (1 - s.lean_least) * ramp(d, START, s.full)))
 end
 
----------------------------------------------------------------- crouching
+---------------------------------------------------------------- how high the eyes are
 
 -- The game places the eyes by the height of the box around the player. It has a script function that
 -- changes a box, but the box for crouching would keep the change for the next crouch and end up half
@@ -226,103 +284,354 @@ local function read_boxes()
         local key = "ph_box" .. box .. "_size"
         return ini:line_exist("actor", key) and tonumber(string.match(ini:r_string("actor", key), "^[^,]+,%s*([%d%.]+)")) or nil
     end
-    duck.base = ini:line_exist("actor", "ph_box" .. EYE_BOX .. "_center") and height(EYE_BOX) == 0 and height(1) or nil
+    duck.base = ini:line_exist("actor", "ph_box" .. EYE_BOX .. "_center") and height(EYE_BOX) == 0 and height(0) and height(1) or nil
     duck.factor = ini:r_float("actor", "camera_height_factor")
+    duck.stand = duck.base and 2 * duck.factor * (height(0) - duck.base) or 0      -- standing, above the game's crouch
 end
 
 -- the eyes this much above the game's crouch, in meters
 local function set_eyes(actor, rise)
     actor:set_actor_box_y_offset(EYE_BOX, duck.base + rise / (2 * duck.factor))
-    duck.set = rise
+    duck.eyes = rise - duck.stand
 end
 
-local BELOW, ABOVE = 0.1, 0.15
-local up, from, ray = vector():set(0, 1, 0), vector(), nil
+local UP, DOWN, AHEAD = vector():set(0, 1, 0), vector():set(0, -1, 0), vector()
+local from, ray = vector(), nil
+
+-- how far the level leaves the way free, at most this far
+local function free(x, y, z, direction, range)
+    ray = ray or ray_pick()
+    ray:set_flags(2)                                                    -- the level itself
+    ray:set_position(from:set(x, y, z))
+    ray:set_direction(direction)
+    ray:set_range(range)
+    return ray:query() and min(range, ray:get_distance()) or range
+end
 
 -- how much of a rise fits under what is overhead
 local function headroom(actor, rise)
-    if not ray then
-        ray = ray_pick()
-        ray:set_flags(2)                                                -- the level itself
-        ray:set_direction(up)
-    end
-    local pos = actor:position()
-    from:set(pos.x, pos.y + 2 * duck.factor * duck.base - BELOW, pos.z)
-    ray:set_position(from)
-    ray:set_range(BELOW + rise + ABOVE)
-    if not ray:query() then return rise end
-    return max(0, min(rise, ray:get_distance() - BELOW - ABOVE))
+    local below, above, pos = 0.1, 0.15, actor:position()
+    return max(0, free(pos.x, pos.y + 2 * duck.factor * duck.base - below, pos.z, UP, below + rise + above) - below - above)
 end
 
-local function crouch_pressed(now)
-    duck.toggle = get_console_cmd(1, "g_crouch_toggle")
-    duck.follow = not (duck.toggle and has(level.actor_moving_state(), CROUCH))    -- else this press stands up
-    duck.rise, duck.since = nil, nil
-    if duck.follow then duck.wait = now + 1500 end                      -- until it begins, which a jump can delay
+---------------------------------------------------------------- crouching
+
+-- For most players the crouch key is a toggle, and one that follows the finger can't be. So while a key
+-- with a depth is down, the toggle is off from its events until the game has moved the player, frame by
+-- frame. Whoever looks at the setting at any other time finds the player's own.
+local function toggle_off()
+    if not duck.toggle and get_console_cmd(1, "g_crouch_toggle") then
+        duck.toggle = true
+        exec_console_cmd("g_crouch_toggle off")
+    end
+end
+local function toggle_back()
+    if duck.toggle then
+        duck.toggle = nil
+        exec_console_cmd("g_crouch_toggle on")
+    end
+end
+
+-- does this press of the crouch key follow the finger?
+local function follows(dik, now)
+    duck.known = s.crouch_on and duck.base ~= nil and has_depth(dik, "crouch", now)
+    return duck.known
+end
+
+local function crouch_pressed(dik, now)
+    duck.wait = now + 1500                                              -- until it begins, which a jump can delay
+    if not by_hand(dik) then
+        duck.scripted = true
+    elseif follows(dik, now) then
+        toggle_off()
+    end
 end
 
 -- the crouch key is down
-local function crouch(now)
-    duck.frame = frame
-    if not (duck.follow and duck.base) then return end
-    local d = deepest(duck, depths.crouch, now)
-    if d > 0 then duck.rise = s.crouch_light + (s.crouch_full - s.crouch_light) * ramp(d, START, s.full) end
+local function crouch(actor, dik, part, now)
+    if not by_hand(dik) then return end
+    if follows(dik, now) then
+        duck.frame, duck.scripted = frame, nil
+        toggle_off()
+    elseif duck.follow then                                             -- its depth is gone: over to the game's own crouch
+        duck.follow = nil
+        set_eyes(actor, 0)
+        if get_console_cmd(1, "g_crouch_toggle") then later(level.press_action, dik) end
+    end
 end
 
--- after the game has moved the player, so the state is this frame's
+-- It is let go of, and the player stands up. Mods that add sounds or hand movements to that wait for the
+-- second press of the toggle, so they get one. The game doesn't: its toggle is off meanwhile.
+local function crouch_released(dik)
+    if duck.frame ~= frame - 1 or (key_state and key_state(dik) == 1) then return end
+    duck.wait = -1000
+    if not has(level.actor_moving_state(), CROUCH) or not get_console_cmd(1, "g_crouch_toggle") then return end
+    toggle_off()
+    later(level.press_action, dik)
+    later(toggle_back, dik)
+    later(level.release_action, dik)
+end
+
+-- An animation can leave the player in a toggled crouch that no key holds. The next step ends it, if the
+-- crouch key is one that follows the finger.
+local function step_out(dik)
+    if duck.scripted and duck.known and by_hand(dik) and has(level.actor_moving_state(), CROUCH) then
+        duck.scripted = nil
+        toggle_off()
+    end
+end
+
+---------------------------------------------------------------- jumping
+
+-- The game jumps when the jump key goes down. With this option that is the wind-up: the eyes go down
+-- with the key. Letting go of it fast is the jump, higher the deeper the key was and the faster it comes
+-- up; letting go slowly only stands up. The press still reaches everyone, because other mods act on it:
+-- just the game's own jump is taken back before it has moved the player.
+
+local leap = { dip = 0 }        -- dik: the key that winds up
+local pace = { x = 0, z = 0, at = -1000 }       -- how fast the player really goes, in m/s
+
+-- Ledge Grabbing, by demonized, climbs with the same key. From the ground it does when the key goes down
+-- or while it is held. Higher ledges it gets only during a jump, with the key still down: there, the key
+-- has to jump at once, as always. So this looks where that mod looks for the top of something, too high
+-- for a step and in reach of a jump.
+local function ledge_ahead(actor, dik)
+    local mod = rawget(_G, "demonized_ledge_grabbing")
+    local set = mod and mod.settings
+    if not (set and set.enable and set.keybind == dik and set.inputMethod ~= "buttonPress" and ui_mcm.get_mod_key(set.second_key)) then return false end
+    local cam, feet = device(), actor:position()
+    local eye, look = cam.cam_pos, cam.cam_dir
+    local flat = max(0.01, sqrt(look.x ^ 2 + look.z ^ 2))               -- looking up or down shortens the reach
+    AHEAD:set(look.x / flat, 0, look.z / flat)
+
+    local reach, tall, high = set.climbTriggerDistance, eye.y - feet.y, mod.getMaxClimbHeight()
+    if set.alternativeClimbDetection then high = min(high, tall + reach * max(0, look.y / flat)) end
+    local over = free(eye.x, eye.y, eye.z, UP, 4)
+    local top = min(feet.y + high + max(0, min(1.2, over - 0.3)), eye.y + over - 0.05)      -- 1.2 m: the game's jump
+    local far = reach * flat + 0.6 * max(0, pace.x * AHEAD.x + pace.z * AHEAD.z)            -- and how far it carries
+    local ground, steps = feet.y, math.ceil(far / 0.1)
+    for i = 1, steps do
+        local d = far * i / steps
+        local x, z = eye.x + AHEAD.x * d, eye.z + AHEAD.z * d
+        local y = top - free(x, top, z, DOWN, top - feet.y)
+        if y - ground < 0.6 then
+            ground = max(ground, y)                                     -- a slope, or stairs
+        elseif y - ground >= mod.getMinClimbHeight() and (not ray.get_normal or abs(ray:get_normal().y) > 0.86) then
+            local what = ray:get_result().material_name or ""
+            if not (string.find(what, "bush") or string.find(what, "water"))
+                and free(x, y + 0.1, z, UP, tall) >= tall and free(eye.x, y + 0.15, eye.z, AHEAD, d) >= d then return true end
+        end
+    end
+    return false
+end
+
+-- another version of that mod may have other names for all this: then there is no looking for ledges
+local function ledge(actor, dik)
+    if leap.no_ledges then return false end
+    local ok, result = pcall(ledge_ahead, actor, dik)
+    if not ok then
+        leap.no_ledges = true
+        printf("![Hall Effect Keys %s] can't look for ledges: %s", VERSION, result)
+    end
+    return ok and result
+end
+
+-- a jump, a crouch or a ladder ends the wind-up, and so does a menu or a climb
+local function busy(state)
+    return has(state, CROUCH + JUMP + CLIMB) or down.crouch == frame or not actor_menu.is_hud_free() or GetEvent("actor_climbing")
+end
+
+local function wind_down()
+    leap.dik, leap.dip = nil, 0
+end
+
+local function begin(dik, now)
+    leap.dik, leap.fresh, leap.seen, leap.began, leap.at, leap.time = dik, true, false, now, now, now
+    leap.top, leap.last, leap.past = 0, 0, nil
+end
+
+-- the jump has begun, or can't
+local function end_jump(actor)
+    if leap.going then
+        if abs(actor:get_actor_jump_speed() - leap.mine) < 0.001 then actor:set_actor_jump_speed(leap.speed) end
+        later(level.release_action, leap.going)
+        leap.going = nil
+    end
+end
+
+local function jump_pressed(actor, dik, now)
+    if not (s.jump_on and by_hand(dik)) then return end
+    end_jump(actor)
+    wind_down()
+    local state = level.actor_moving_state()
+    leap.air = nil
+    if not has_depth(dik, "jump", now) or axr_main.weapon_is_zoomed then return end
+    if has(state, JUMP + FALL) then
+        leap.air = dik
+    elseif not busy(state) and not ledge(actor, dik) then
+        begin(dik, now)
+    end
+end
+
+-- One look a frame at the key that winds up. letter: is it still down? True when this makes the jump.
+local function wind(actor, now, letter)
+    local d, height = depths.jump, nil
+    local function when(depth)                                          -- it passed this one since the last look
+        return leap.time + (now - leap.time) * (leap.last - depth) / (leap.last - d)
+    end
+    leap.frame, leap.seen = frame, leap.seen or d > 0
+    leap.dip = s.jump_dip * ramp(d, START, s.full)
+    if d >= leap.top - s.jump_rate * (now - leap.at) / 1000 then
+        leap.top, leap.at, leap.past = d, now, nil                      -- no faster than a slow finger: wound up this far
+    elseif d <= 0.9 * leap.top then
+        leap.past = leap.past or when(0.9 * leap.top)
+        if d <= leap.top / 2 and leap.top >= LEAST_WIND then
+            -- like a piano key: the time between two depths says how fast it moves, here in full presses a second
+            local rate = 0.4 * leap.top / max(1, when(leap.top / 2) - leap.past) * 1000
+            height = LEAST_JUMP + (1 - LEAST_JUMP) * ramp(rate, s.jump_rate, 3 * s.jump_rate) * ramp(leap.top, START, s.full)
+            if s.show then
+                printf("[Hall Effect Keys] %s", string.format("jump: from %.0f%%, up at %.0f presses a second: %.0f%% of the game's height",
+                    leap.top * 100, rate, height * 100))
+            end
+        end
+    end
+    leap.last, leap.time = d, now
+    if not leap.seen and (not letter or now - leap.began > LATE_MS) then
+        height, keys[leap.dik] = 1, nil                                 -- no depth came with this press: the game's own jump
+    end
+    if not height then
+        if d == 0 and not letter then wind_down() end
+        return false
+    end
+    leap.speed, leap.going, leap.give_up = actor:get_actor_jump_speed(), leap.dik, now + JUMP_MS
+    leap.mine = leap.speed * sqrt(height)
+    actor:set_actor_jump_speed(leap.mine)
+    later(level.press_action, leap.dik)
+    wind_down()
+    return true
+end
+
+-- the jump key is down
+local function jump_held(actor, dik, part, now)
+    has_depth(dik, "jump", now)
+    local state = level.actor_moving_state()
+    if leap.air == dik and (GetEvent("actor_climbing") or not has(state, JUMP + FALL)) then
+        leap.air = nil                                                  -- pressed in the air, which the game has no use for:
+        begin(dik, now)                                                 -- it winds up as soon as the player has landed
+    end
+    if leap.dik ~= dik then return end
+    if leap.fresh then
+        leap.fresh = false
+        if GetEvent("actor_climbing") then return wind_down() end       -- the press was for a climb: all is as always
+        later(level.release_action, dik)
+    end
+    if busy(state) then return wind_down() end
+    wind(actor, now, true)
+end
+
+-- Its letter ends. If that makes the jump, the game mustn't see it, or it would take the jump back: true.
+local function jump_released(actor, dik, now)
+    leap.air = nil
+    if leap.going == dik then return true end                           -- it still waits for the game to allow it
+    if leap.dik ~= dik then return false end
+    if busy(level.actor_moving_state()) then
+        wind_down()
+        return false
+    end
+    read(now, "jump")
+    return wind(actor, now, false)
+end
+
+-- after the game has moved the player
+local function jump_goes_on(actor, state, now)
+    if leap.going and (has(state, JUMP) or now >= leap.give_up) then end_jump(actor) end
+    if not leap.dik or leap.frame == frame then return end
+    -- The key wasn't heard of in this frame. Its letter can end before the key is up; or a menu took it.
+    if by_hand(leap.dik) or busy(state) then return wind_down() end
+    read(now, "jump")
+    wind(actor, now, false)
+end
+
+---------------------------------------------------------------- after the game has moved the player, so the state is this frame's
+
 local function place_eyes(actor, state, now)
     if not has(state, CROUCH) then
-        duck.set = nil
-        if now >= duck.wait then duck.rise = nil end
+        duck.follow, duck.eyes = nil, 0
+        if duck.base and (leap.dip > 0 or leap.low) then
+            leap.low = leap.dip > 0
+            set_eyes(actor, duck.stand - leap.dip)
+        end
         return
     end
-    duck.wait = -1000                                                   -- the crouch has begun
+    duck.wait, leap.low = -1000, false                                  -- the crouch has begun
+    if duck.frame == frame then duck.follow = true end
     -- low crouch is crouch and walk together, but too tired to run shows the same
-    if has(state, WALK) and (walk.own == frame or get_console_cmd(1, "g_walk_toggle")) then
-        duck.set = nil
+    if not duck.follow or has(state, WALK) and (walk.own == frame or get_console_cmd(1, "g_walk_toggle")) then
+        duck.eyes = -duck.stand
         return
     end
-    if not duck.toggle and duck.frame ~= frame then duck.rise = nil end -- let go: the game stands up as soon as it can
-    local rise = duck.rise
-    if not rise then return end
-    if rise > 0 then rise = headroom(actor, rise) end
-    if abs(rise - (duck.set or 0)) > 0.004 then set_eyes(actor, rise) end
+    -- from standing at the lightest press down to the crouch; let go of, but no room to stand: as high as it gets
+    local r = duck.frame == frame and ramp(depths.crouch, START, s.full) or 0
+    local rise = (1 - r) * duck.stand + r * s.crouch_full
+    set_eyes(actor, rise > 0 and headroom(actor, rise) or rise)
 end
 
 ---------------------------------------------------------------- the values on screen and in the log, for testing
 
-local show_at = 0
-local was = { at = 0 }          -- where the player stood 200 ms ago
-local down_at = -1000           -- when one of the seven keys was last down
+local show_at, line = 0, nil    -- line: the values as one text
+local down_at = -1000           -- when one of the keys was last down
+
+local function measure(actor, now)
+    if now - pace.at < 200 then return false end
+    local pos, seconds = actor:position(), (now - pace.at) / 1000
+    if pace.px then pace.x, pace.z = (pos.x - pace.px) / seconds, (pos.z - pace.pz) / seconds end
+    pace.px, pace.pz, pace.at = pos.x, pos.z, now
+    return true
+end
+
+local function values()
+    local v = {}
+    for i = 1, #PARTS do v[i] = floor(depths[PARTS[i]] * 100 + 0.5) end
+    return v
+end
 
 -- What the keys ask for, and beside it what the game made of that: measured, not taken from above.
 local function record(actor, state, now)
-    if now - was.at < 200 then return end
-    local eye, pos = device(), actor:position()
-    local flat = max(0.1, math.sqrt(max(0, 1 - eye.cam_dir.y ^ 2)))         -- looking up or down hides part of the tilt
-    local gone = was.x and math.sqrt((pos.x - was.x) ^ 2 + (pos.z - was.z) ^ 2) / (now - was.at) * 1000 or 0
-    was.x, was.z, was.at = pos.x, pos.z, now
     if now - down_at > 300 then return end
-    local p = {}
-    for i = 1, #PARTS do p[i] = floor(depths[PARTS[i]] * 100 + 0.5) end
+    local cam = device()
+    local flat = max(0.1, sqrt(max(0, 1 - cam.cam_dir.y ^ 2)))          -- looking up or down hides part of the tilt
     printf("[Hall Effect Keys] %s", string.format("keys %s, speed %.0f, eyes %.0f; measured %.2f m/s, tilt %.1f, eyes %.0f; state %d, walk speed %.2f",
-        table.concat(p, " "), walk.shown * 100, (duck.set or 0) * 100, gone, math.deg(math.asin(eye.cam_right.y / flat)),
-        (eye.cam_pos.y - pos.y) * 100, state, walk.base or actor:get_actor_walk_accel()))
+        table.concat(values(), " "), walk.shown * 100, duck.eyes * 100, sqrt(pace.x ^ 2 + pace.z ^ 2),
+        math.deg(math.asin(cam.cam_right.y / flat)), (cam.cam_pos.y - actor:position().y) * 100, state, walk.base or actor:get_actor_walk_accel()))
 end
 
-local function show(actor, state, now)
-    record(actor, state, now)
+local function show(now)
     if now < show_at then return end
     show_at = now + 100
     local text = game.translate_string("st_hall_keys_none")
     if reader then
-        local p = {}
-        for i = 1, #PARTS do p[i] = floor(depths[PARTS[i]] * 100 + 0.5) end
-        p[#p + 1] = floor(walk.shown * 100 + 0.5)
-        p[#p + 1] = floor((duck.set or 0) * 100 + 0.5)
-        text = string.format(game.translate_string("st_hall_keys_values"), unpack(p))
+        local v = values()
+        v[#v + 1] = floor(walk.shown * 100 + 0.5)
+        v[#v + 1] = floor(duck.eyes * 100 + 0.5)
+        text = string.format(game.translate_string("st_hall_keys_values"), unpack(v))
     end
-    actor_menu.set_msg(1, text, 0.3)
+    line = s.keys and text or nil                                       -- the keys on screen have a place for it
+    if not line then actor_menu.set_msg(1, text, 0.3) end
+end
+
+-- the values, and the keys on screen: an error in one ends only that one
+local function picture(option, draw, ...)
+    if not s[option] then return end
+    local ok, err = pcall(draw, ...)
+    if not ok then
+        s[option] = false
+        printf("![Hall Effect Keys %s] can't show the %s: %s", VERSION, option == "keys" and "keys" or "values", err)
+        if option == "keys" then pcall(hall_keys_display.hide) end
+    end
+end
+
+local function hide_keys()
+    if hall_keys_display then hall_keys_display.hide() end
 end
 
 ---------------------------------------------------------------- settings
@@ -338,6 +647,8 @@ local function load_settings()
     n.full = max(n.full, START + 0.1)
     n.walk_until = max(START + GAP, min(n.walk_until, n.full - 0.05))
     n.crouch_full = -n.crouch_full
+    n.jump_rate = 10 / max(0.5, n.jump_ms)                              -- in full presses a second
+    n.keys = n.keys and hall_keys_display ~= nil
     for i = 1, #OTHERS do
         if rawget(_G, OTHERS[i]) then n.lean_on, n.crouch_on, n.other = false, false, OTHERS[i] end
     end
@@ -345,70 +656,92 @@ local function load_settings()
 end
 
 -- the game's own values back, whatever the player is doing
-local function let_go(actor)
-    restore_speed(actor)
-    straighten(actor)
-    if duck.set and duck.set ~= 0 then set_eyes(actor, 0) end
-    duck.rise, duck.set = nil, nil
+local function eyes_back(actor)
+    wind_down()
+    if duck.follow then set_eyes(actor, 0) elseif leap.low then set_eyes(actor, duck.stand) end
+    duck.follow, leap.low = nil, false
 end
+local LET_GO = { toggle_back, restore_speed, straighten, eyes_back, end_jump }
 
 local function fail(err)
     off = true
     printf("![Hall Effect Keys %s] switched off after an error: %s", VERSION, err)
-    pcall(let_go, db.actor)
+    for i = 1, #LET_GO do pcall(LET_GO[i], db.actor) end                -- one of them may be what fails
     pcall(drop_hidden_key)
+    pcall(hide_keys)
 end
 
 ---------------------------------------------------------------- what the game calls
 
-local MOVE, LEAN = {}, {}
-MOVE[key_bindings.kFWD], MOVE[key_bindings.kBACK] = "forward", "back"
-MOVE[key_bindings.kL_STRAFE], MOVE[key_bindings.kR_STRAFE] = "left", "right"
-LEAN[key_bindings.kL_LOOKOUT], LEAN[key_bindings.kR_LOOKOUT] = "lean_left", "lean_right"
+local KEYS = {                  -- the game's action -> its part, the option that switches it on, and what to do while it is down
+    [key_bindings.kFWD] = { "forward", "walk_on", move },
+    [key_bindings.kBACK] = { "back", "walk_on", move },
+    [key_bindings.kL_STRAFE] = { "left", "walk_on", move },
+    [key_bindings.kR_STRAFE] = { "right", "walk_on", move },
+    [key_bindings.kL_LOOKOUT] = { "lean_left", "lean_on", lean },
+    [key_bindings.kR_LOOKOUT] = { "lean_right", "lean_on", lean },
+    [key_bindings.kCROUCH] = { "crouch", "crouch_on", crouch },
+    [key_bindings.kJUMP] = { "jump", "jump_on", jump_held },
+}
 
-local next_idle = 0             -- when to look at the seven keys at rest
+local next_idle = 0             -- when to look at the keys at rest
 
 local function on_hold(dik)
+    if ours == frame then return end
     local action, now = dik_to_bind(dik), time_global()
     if action == key_bindings.kSPRINT_TOGGLE then sprint_at = now return end
-    if action == key_bindings.kACCEL then
-        if walk.held ~= frame then walk.own = frame end                 -- the player's hand, not this script's
-        return
-    end
-    local go, tip, down = MOVE[action], LEAN[action], action == key_bindings.kCROUCH
-    if not (go or tip or down) then return end
-    down_at = now
-    read(now, go or tip or "crouch")
-    if go and s.walk_on then return move(db.actor, go, now) end
-    if tip and s.lean_on then lean(db.actor, tip, now) end
-    if down and s.crouch_on then crouch(now) end
+    if action == key_bindings.kACCEL then walk.own = frame return end
+    local key = KEYS[action]
+    if not key then return end
+    down[key[1]], down_at = frame, now
+    read(now, key[1])
+    if s[key[2]] then key[3](db.actor, dik, key[1], now) end
 end
 
 local function on_press(dik)
-    local action = dik_to_bind(dik)
+    if ours == frame then return end
+    local action, now = dik_to_bind(dik), time_global()
+    local key = KEYS[action]
+    if key and by_hand(dik) then read(now, key[1]) end                  -- the newest key, in case its control has to be found
     if action == key_bindings.kCROUCH then
-        crouch_pressed(time_global())
+        crouch_pressed(dik, now)
+    elseif action == key_bindings.kJUMP then
+        jump_pressed(db.actor, dik, now)
     elseif action == key_bindings.kSPRINT_TOGGLE then
-        sprint_at = time_global()
+        sprint_at = now
+    elseif key and key[3] == move then
+        step_out(dik)
     end
+end
+
+local function on_release(dik)
+    if ours == frame then return end
+    local action = dik_to_bind(dik)
+    if KEYS[action] then down[KEYS[action][1]] = nil end
+    if action == key_bindings.kCROUCH then crouch_released(dik) end
+end
+
+-- before the game and the other mods hear of it; true if they mustn't
+local function on_letting_go(dik)
+    return ours ~= frame and dik_to_bind(dik) == key_bindings.kJUMP and jump_released(db.actor, dik, time_global())
 end
 
 local function on_update()
     local actor, now, state = db.actor, time_global(), level.actor_moving_state()
+    toggle_back()
     restore_speed(actor)
-    if walk.frame ~= frame then walk.light, walk.since, walk.shown = false, nil, 1 end     -- no direction is down
+    if walk.frame ~= frame then walk.runs, walk.light, walk.since, walk.shown = false, false, nil, 0 end    -- no direction is down
     if tilt.frame ~= frame and not has(state, LOOKOUT) then straighten(actor) end
+    jump_goes_on(actor, state, now)
     place_eyes(actor, state, now)
-    if now - down_at > 300 and now >= next_idle then
-        next_idle = now + (s.show and 100 or 1000)
+    if s.show or s.keys or (now - down_at > 300 and now >= next_idle) then
+        next_idle = now + 1000
         read(now)
     end
-    if s.show then
-        local ok, err = pcall(show, actor, state, now)
-        if not ok then
-            s.show = false
-            printf("![Hall Effect Keys %s] can't show the values: %s", VERSION, err)
-        end
+    if (s.show or s.keys or s.jump_on) and measure(actor, now) then picture("show", record, actor, state, now) end
+    picture("show", show, now)
+    if s.keys then
+        picture("keys", hall_keys_display.draw, depths, down, frame, sqrt(pace.x ^ 2 + pace.z ^ 2), s, reader ~= nil, s.show and line or nil)
     end
     frame = frame + 1
 end
@@ -422,35 +755,32 @@ local function on_first_update()
 end
 
 local function on_options()
-    let_go(db.actor)
+    for i = 1, #LET_GO do LET_GO[i](db.actor) end
     load_settings()
     drop_hidden_key()
     walk.key = find_walk_key()
+    hide_keys()
 end
 
 local function on_leave()
     s = nil
+    toggle_back()
     drop_hidden_key()
 end
 
 -- an error here must not reach the game, or the other mods' scripts
-local function guarded(work, needs_settings)
+local function guarded(work, needs_player)
     return function(...)
-        if off or (needs_settings and not s) then return end
+        if off or (needs_player and not (s and db.actor and db.actor:alive())) then return end
         local ok, result = pcall(work, ...)
-        if not ok then return fail(result) end
-        return result
-    end
-end
-
-local hold = guarded(on_hold, true)
-
-local function key_hold(dik)
-    -- The walk key goes through the game and every other mod's scripts, so it stays outside: an error
-    -- of theirs must not be caught, or blamed, here.
-    if hold(dik) and walk.held ~= frame then
-        walk.held = frame
-        level.hold_action(walk.key)
+        if not ok then fail(result) end
+        if todo[1] and ours ~= frame then
+            local list = todo
+            todo, ours = {}, frame
+            for i = 1, #list, 2 do list[i](list[i + 1]) end
+            ours = -1
+        end
+        if ok then return result end
     end
 end
 
@@ -458,7 +788,14 @@ function on_game_start()
     RegisterScriptCallback("actor_on_first_update", guarded(on_first_update))
     RegisterScriptCallback("actor_on_update", guarded(on_update, true))
     RegisterScriptCallback("on_key_press", guarded(on_press, true))
-    RegisterScriptCallback("on_key_hold", key_hold)
+    RegisterScriptCallback("on_key_hold", guarded(on_hold, true))
+    RegisterScriptCallback("on_key_release", guarded(on_release, true))
+    local letting_go = guarded(on_letting_go, true)
+    RegisterScriptCallback("on_before_key_release", function(dik, bind, dis, flags)
+        -- set at the very end: the jump that was pressed in there went through the same table
+        if letting_go(dik) then flags.ret_value = false end
+    end)
     RegisterScriptCallback("on_option_change", guarded(on_options, true))
+    RegisterScriptCallback("actor_on_before_death", guarded(toggle_back))       -- there are no updates after it
     RegisterScriptCallback("actor_on_net_destroy", guarded(on_leave))
 end

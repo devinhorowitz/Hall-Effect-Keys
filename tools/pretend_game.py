@@ -18,11 +18,12 @@ from lua_jit import L  # noqa: E402
 
 ROOT = os.path.dirname(HERE)
 GAMEDATA = os.path.join(ROOT, "gamedata")
-SCRIPTS = {name: "scripts/%s.script" % name for name in ("hall_keys", "hall_keys_mcm", "hall_keys_xinput_mcm")}
-CORE, OPTIONS, READER = SCRIPTS                 # their names in the game; SCRIPTS has their files
+SCRIPTS = {name: "scripts/%s.script" % name for name in ("hall_keys", "hall_keys_display", "hall_keys_mcm", "hall_keys_xinput_mcm")}
+CORE, DISPLAY, OPTIONS, READER = SCRIPTS        # their names in the game; SCRIPTS has their files
 CONFIG = "configs/mod_system_hall_keys.ltx"
+PICTURES = "textures/ui/hall_keys"
 TEXTS = {lang: "configs/text/%s/st_hall_keys.xml" % lang for lang in ("eng", "rus")}
-STATES = {"CROUCH": 16, "WALK": 32, "CLIMB": 2048, "SPRINT": 4096, "LEAN": 24576}
+STATES = {"CROUCH": 16, "WALK": 32, "JUMP": 128, "FALL": 256, "CLIMB": 2048, "SPRINT": 4096, "LEAN": 24576}
 # the player's lines in the game's own actor.ltx that matter here
 ACTOR = {"ph_box0_center": "0.0, 0.90, 0.0", "ph_box0_size": "0.30, 0.90, 0.30", "ph_box1_center": "0.0, 0.67, 0.0",
          "ph_box1_size": "0.35, 0.67, 0.30", "ph_box2_center": "0.0, 0.22, 0.0", "ph_box2_size": "0.35, 0.22, 0.35",
@@ -61,6 +62,7 @@ class Game:
         w = self.w = self.lua.globals().W
         w.ini = self.lua.table_from({**ACTOR, **(own_config() if mod and config else {})})
         w.strings = self.lua.table_from(strings())
+        w.textures = self.lua.table_from({"ui\\hall_keys\\" + f[:-4]: True for f in os.listdir(os.path.join(GAMEDATA, PICTURES))})
         w.pads = self.lua.table_from({i: self.lua.table_from(p) if isinstance(p, dict) else p for i, p in enumerate(pads, 1)})
         w.options = self.lua.table_from({"hall_keys/" + k: v for k, v in (options or {}).items()})
         if setup:
@@ -80,8 +82,8 @@ class Game:
         self.lua.execute(code)
         return self
 
-    def key(self, name, depth, ms=60, point=0.12):
-        self.w.move_key(name, depth, ms, point)
+    def key(self, name, depth, ms=60, point=0.12, off=0.04):
+        self.w.move_key(name, depth, ms, point, off)
         return self
 
     def run(self, ms):
@@ -98,6 +100,10 @@ class Game:
 
     def has(self, state):
         return self.w.real & STATES[state] != 0
+
+    def screen(self):
+        """What scripts have drawn on the screen, one dict for each picture and text, the ones in front last."""
+        return [dict(p.items()) for p in self.w.look_at_screen().values()]
 
     speed = property(lambda self: self.w.speed)
     accel = property(lambda self: self.w.walk_accel)
@@ -133,5 +139,7 @@ def run(tests, mutants):
         except Exception as e:
             bad += 1
             print("FAIL %s: %s" % (t.__name__, e if isinstance(e, Failed) else "%s: %s" % (type(e).__name__, str(e).splitlines()[0])))
+            if mutant:
+                break                                           # caught
     print("%d tests, %d failed" % (len(tests), bad))
     sys.exit(1 if bad else 0)

@@ -1,0 +1,206 @@
+--[[
+    The keys on screen: how far each one is down, as this mod reads it, and how fast the player really
+    goes. The marks at the sides of a key are where the settings change something: the upper ones count
+    as all the way down, and at the lower ones of a direction key running begins. So a new keyboard can
+    be tried out as soon as the mod is installed, and a video shows what the game gets.
+    hall_keys.script calls draw() after every update.
+]]
+
+local SIDE = 54                 -- of a key. The interface has 1024 units across the screen and 768 down
+local GAP, WIDE, INSET, TICK = 0.1, 1.55, 0.08, 0.15    -- in keys
+local TEXT = 0.45               -- the height of the speed in a line of its own
+local LETTER = 8.3              -- the width of a letter in the small fonts, measured in units down the screen
+local LINE, NOTE = 24, 84       -- the line of text above the keys: its height, and room for so many letters
+local LACKS_MS, READ_MS = 600, 3000     -- a key lacks its depth or its letter after so long; how long it says so
+local ROWS = { { "lean_left", "forward", "lean_right" }, { "left", "back", "right" }, { "crouch", "jump" } }
+local KEYS = {                  -- part -> the game's action, a name in case the game doesn't tell one, and its option
+    forward = { key_bindings.kFWD, "W", "walk_on" }, back = { key_bindings.kBACK, "S", "walk_on" },
+    left = { key_bindings.kL_STRAFE, "A", "walk_on" }, right = { key_bindings.kR_STRAFE, "D", "walk_on" },
+    lean_left = { key_bindings.kL_LOOKOUT, "Q", "lean_on" }, lean_right = { key_bindings.kR_LOOKOUT, "E", "lean_on" },
+    crouch = { key_bindings.kCROUCH, "Ctrl", "crouch_on" }, jump = { key_bindings.kJUMP, "Space", "jump_on" },
+}
+local BACK, FILL, MARK = GetARGB(120, 0, 0, 0), GetARGB(235, 255, 170, 30), GetARGB(200, 255, 255, 255)
+local AT_REST, PRESSED = GetARGB(90, 255, 255, 255), GetARGB(255, 255, 255, 255)
+local WHITE, SHADOW = GetARGB(255, 255, 255, 255), GetARGB(200, 0, 0, 0)
+
+local floor, max, min = math.floor, math.max, math.min
+local panel, keys, speed, note  -- nil while nothing is shown
+local shown, said, noted, width, height
+local lack = { at = -1e9 }      -- what a key lacks, and when it last did
+
+local function at(x, y) return vector2():set(x, y) end
+
+local function add(window, x, y, w, h)
+    window:SetAutoDelete(true)
+    window:SetWndPos(at(x, y))
+    window:SetWndSize(at(w, h))
+    panel:AttachChild(window)
+    return window
+end
+
+local function picture(name, color, x, y, w, h)
+    local p = add(CUIStatic(), x, y, w, h)
+    p:InitTexture("ui\\hall_keys\\" .. name)
+    p:SetStretchTexture(true)
+    p:SetTextureColor(color)
+    return p
+end
+
+-- marks a depth at both sides of a key
+local function mark(k, depth, across, side)
+    local y, w, h = k.y + (1 - depth) * k.h, TICK * across, side / 30
+    picture("white", MARK, k.x, y, w, h)
+    picture("white", MARK, k.x + k.w - w, y, w, h)
+end
+
+-- in the middle of its place, twice: the first one is the shadow
+local function text(font, x, y, w, h)
+    local lines = {}
+    for i = 1, 2 do
+        local t = add(CUITextWnd(), x + 2 - i, y + 2 - i, w, h)
+        t:SetFont(font)
+        t:SetTextColor(i == 1 and SHADOW or WHITE)
+        t:SetTextComplexMode(false)
+        t:SetTextAlignment(2)
+        t:SetVTextAlignment(1)
+        lines[i] = t
+    end
+    return function(what)
+        for i = 1, 2 do lines[i]:SetText(what) end
+    end
+end
+
+-- the largest font that leaves room around a name of so many letters
+local function font_for(side, letters)
+    if side >= 40 and letters <= 2 then return GetFontLetterica25() end
+    if side >= 30 and letters <= 6 then return GetFontLetterica18Russian() end
+    return GetFontLetterica16Russian()
+end
+
+-- what the game calls the key; of "Left Ctrl" only the end if there isn't room for all of it
+local function name_of(part, dik, room)
+    local name = dik_to_keyname and dik ~= 0 and dik_to_keyname(dik, true)
+    if not name or name == "" then name = KEYS[part][2] end
+    return #name * LETTER > room and string.match(name, "%S+$") or name
+end
+
+local function build(s)
+    local screen = device()
+    width, height = screen.width, screen.height
+    local side = SIDE * s.keys_size
+    local across = side * (height * 1024) / (width * 768)               -- as wide as it is high, on any screen
+    local rows = 3 + 2 * GAP + (s.jump_on and GAP + TEXT or 0)
+    local left, top = s.keys_x * (1024 - (3 + 2 * GAP) * across), s.keys_y * (768 - rows * side)
+
+    panel, keys, shown, said, noted = CUIScriptWnd(), {}, true, nil, nil
+    panel:SetAutoDelete(true)
+    panel:SetWndPos(at(0, 0))
+    panel:SetWndSize(at(1024, 768))
+    panel:Enable(false)                                                 -- it is only looked at
+    for row = 1, #ROWS do
+        for column = 1, #ROWS[row] do
+            local part = ROWS[row][column]
+            if part ~= "jump" or s.jump_on then
+                local wide = row == 3
+                local w, kind = wide and WIDE or 1, wide and "wide" or "key"
+                local x, y = left + (column - 1) * (w + GAP) * across, top + (row - 1) * (1 + GAP) * side
+                local k = { x = x + INSET * across, y = y + INSET * side, w = (w - 2 * INSET) * across, h = (1 - 2 * INSET) * side }
+                picture(kind, BACK, x, y, w * across, side)
+                k.fill = picture("white", FILL, k.x, k.y, k.w, k.h)
+                local option = KEYS[part][3]
+                if s[option] then
+                    mark(k, s.full, across, side)
+                    if option == "walk_on" then mark(k, s.walk_until, across, side) end
+                end
+                k.edge = picture(kind .. "_edge", AT_REST, x, y, w * across, side)
+                k.dik = bind_to_dik(KEYS[part][1])
+                k.name = name_of(part, k.dik, w * side)
+                text(font_for(side, #k.name), x, y, w * across, side)(k.name)
+                keys[part] = k
+            end
+        end
+    end
+    if s.jump_on then
+        speed = text(font_for(side, 6), left, top + (3 + 3 * GAP) * side, (3 + 2 * GAP) * across, TEXT * side)
+    else
+        speed = text(font_for(side, 6), left + (WIDE + GAP) * across, top + 2 * (1 + GAP) * side, WIDE * across, side)
+    end
+    local w = min(1024, NOTE * LETTER * across / side)
+    note = text(GetFontLetterica16Russian(), max(0, min(1024 - w, left + (1.5 + GAP) * across - w / 2)),
+        top >= LINE and top - LINE or top + rows * side, w, LINE)
+    get_hud():AddDialogToRender(panel)
+end
+
+-- A keyboard has to send both, a key's letter and how far it is down. This finds a key that has shown only
+-- one of them for a while. Of two keys on one stick only the deeper has a depth, so while any key has one,
+-- none is said to lack it. And the game doesn't take every letter: what counts is what the keyboard sends.
+local function look_for_lacks(depths, down, frame, s)
+    local now, any = time_global(), false
+    for part in pairs(keys) do any = any or depths[part] > 0 end
+    for part, k in pairs(keys) do
+        local on, sent, what = down[part] == frame, key_state and key_state(k.dik), nil
+        k.had = on and (k.had or depths[part] > 0)
+        if on and sent ~= 0 and not (k.had or any) then
+            what = "st_hall_keys_no_depth"
+        elseif depths[part] >= s.full and not on and sent ~= 1 then
+            what = "st_hall_keys_no_letter"
+        end
+        if what ~= k.lacks then k.lacks, k.since = what, now end
+        if what and now - k.since >= LACKS_MS then lack.what, lack.name, lack.at = what, k.name, now end
+    end
+    if now - lack.at < READ_MS then return string.format(game.translate_string(lack.what), lack.name) end
+end
+
+function hide()
+    if not panel then return end
+    local old = panel
+    panel, keys, speed, note = nil, nil, nil, nil
+    lack.at = -1e9
+    get_hud():RemoveDialogToRender(old)
+end
+
+-- depths: part -> 0 to 1; down: part -> the last frame in which the game had the letter; goes: in m/s;
+-- found: is there a keyboard; values: a line of text, or nil
+function draw(depths, down, frame, goes, s, found, values)
+    local screen = device()
+    if panel and (screen.width ~= width or screen.height ~= height) then hide() end
+    if not panel then build(s) end
+    local free = actor_menu.is_hud_free()                               -- not in front of a menu
+    if free ~= shown then
+        shown = free
+        panel:Show(free)
+    end
+    if not free then return end
+    for part, k in pairs(keys) do
+        local d = floor(depths[part] * 100 + 0.5) / 100
+        if d ~= k.d then
+            k.d = d
+            k.fill:Show(d > 0)
+            if d > 0 then
+                k.fill:SetWndPos(at(k.x, k.y + (1 - d) * k.h))
+                k.fill:SetWndSize(at(k.w, d * k.h))
+            end
+        end
+        local on = down[part] == frame
+        if on ~= k.on then
+            k.on = on
+            k.edge:SetTextureColor(on and PRESSED or AT_REST)
+        end
+    end
+    local now = string.format("%.1f", goes)
+    if now ~= said then
+        said = now
+        speed(string.format(game.translate_string("st_hall_keys_speed"), now))
+    end
+    local line = not found and game.translate_string("st_hall_keys_none") or look_for_lacks(depths, down, frame, s) or values or ""
+    if line ~= noted then
+        noted = line
+        note(line)
+    end
+end
+
+function on_game_start()
+    -- one of these still on screen while the next game loads would crash the game
+    RegisterScriptCallback("actor_on_net_destroy", hide)
+    RegisterScriptCallback("actor_on_before_death", hide)
+end

@@ -7,11 +7,17 @@
     To add another way, start from a copy: docs/ADD-A-KEYBOARD.md.
 ]]
 
-local PARTS = { "forward", "back", "left", "right", "lean_left", "lean_right", "crouch" }
--- the control each key is usually on; one that is on another is found when it is pressed
+local PARTS = { "forward", "back", "left", "right", "lean_left", "lean_right", "crouch", "jump" }
+-- the control each key is usually on; one that is on another is found when it is pressed, and so is the jump key
 local USUAL = {
     forward = "ls_up", back = "ls_down", left = "ls_left", right = "ls_right",
     lean_left = "rs_left", lean_right = "rs_right", crouch = "lt",
+}
+
+-- a stick can't go both ways at once: of two keys on one axis it shows the deeper
+local OTHER_WAY = {
+    ls_up = "ls_down", ls_down = "ls_up", ls_left = "ls_right", ls_right = "ls_left",
+    rs_up = "rs_down", rs_down = "rs_up", rs_left = "rs_right", rs_right = "rs_left",
 }
 
 ---------------------------------------------------------------- Windows
@@ -41,6 +47,7 @@ end
 
 local reader = { name = "an Xbox controller" }
 local at, rest = {}, {}         -- control -> how far it is moved, 0 to 1: now, and while no key was down
+local still, next_rest = false, 0       -- true once every control was exactly at 0: this one has no worn stick
 local map, auto = nil, {}       -- part -> its control; part -> true if the options leave that to the mod
 local fixed                     -- true if the player chose the controller
 local pad, next_look = 0, 0     -- the controller that is the keyboard, 0 to 3
@@ -71,14 +78,28 @@ local function look_at(i)
 end
 
 local function use(i)
-    pad, rest = i, {}
+    pad, rest, still, next_rest = i, {}, false, 0
     reader.name = "Xbox controller " .. i + 1
 end
 
 -- how far a control is moved; the stick of a worn controller is never quite at rest, and that is 0 too
 local function moved(control)
     local v = at[control] or 0
-    return v > math.min(0.3, rest[control] or 0) + 0.03 and v or 0
+    return v > (still and 0 or math.min(0.3, rest[control] or 0) + 0.03) and v or 0
+end
+
+-- No key is down, so this is where the controls rest. But a finger may lie on a key that hasn't sent its
+-- letter yet, and that must not pass for a worn stick, or light presses would count as none. So a
+-- controller that was at 0 everywhere once is one whose controls rest there, and with any other the
+-- resting point falls at once but rises slowly.
+local function learn_rest()
+    if still then return end
+    still = true
+    for _, v in pairs(at) do still = still and v == 0 end
+    local now = time_global()
+    if still or now < next_rest then return end
+    next_rest = now + 1000
+    for c, v in pairs(at) do rest[c] = math.min(math.max(0, v), (rest[c] or 1) + 0.01) end
 end
 
 local function taken(control)
@@ -133,9 +154,12 @@ local function find(test)
     return false
 end
 
--- A key is down and shows no depth. With two controllers, the keyboard is the other one if that shows
--- the key on its usual control, further than any worn stick rests.
+-- A key is down and shows no depth, and nor does any other. With two controllers, the keyboard is the
+-- other one if that shows the key on its usual control, further than any worn stick rests.
 local function look_elsewhere(part)
+    for _, c in pairs(map) do
+        if moved(c) > 0 then return end
+    end
     next_look = time_global() + 100
     local control = auto[part] and USUAL[part] or map[part]
     if control and find(function(i) return i ~= pad and (at[control] or 0) > 0.3 end) then
@@ -151,12 +175,15 @@ function reader.poll(depths, held)
     if not map then load_options() end
     if not look_at(pad) and (fixed or not find(function() return true end)) then return false end
     if not held then
-        for c, v in pairs(at) do rest[c] = math.max(0, v) end
+        learn_rest()
     elseif moved(map[held]) == 0 then
         if auto[held] then find_control(held) end
         if moved(map[held]) == 0 and not fixed and time_global() >= next_look then look_elsewhere(held) end
     end
-    for part, c in pairs(map) do depths[part] = held and moved(c) or at[c] end
+    for part, c in pairs(map) do
+        local d = moved(c)
+        depths[part] = d > 0 and d or -moved(OTHER_WAY[c])
+    end
     return true
 end
 

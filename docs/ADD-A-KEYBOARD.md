@@ -25,7 +25,7 @@ function reader.poll(depths, held)
     if not keys then return false end                   -- the keyboard isn't there
     depths.forward, depths.back, depths.left, depths.right = keys.W, keys.S, keys.A, keys.D
     depths.lean_left, depths.lean_right = keys.Q, keys.E
-    depths.crouch = keys.Ctrl
+    depths.crouch, depths.jump = keys.Ctrl, keys.Space
     return true
 end
 
@@ -37,14 +37,16 @@ end
 What `poll` has to do:
 
 - Put how far each key is down into `depths`, from 0 (up) to 1 (all the way). Leave out a key whose depth
-  you don't know: it then works as it does without the mod.
+  you never know: it then works as it does without the mod.
+- If one key can hide another, as two keys on opposite sides of a stick do, give the hidden one minus the depth
+  of the deeper. It then counts as it did before, but no deeper than that.
 - Return `true` if the keyboard is there, `false` if it isn't. After a `false` it is asked again two
   seconds later.
-- Be quick. It is called once per frame while one of the seven keys is down, and about once a second
-  while none is.
+- Be quick. It is called once per frame while one of the eight keys is down or the keys are on the screen, and
+  about once a second otherwise.
 
-`held` names the key that is down right now, by its name in `depths`. It is `nil` while none is, so the
-values you see then are those of a keyboard at rest. Most readers don't need it.
+`held` names a key that is down right now, by its name in `depths`. If one of them shows no depth, it is that
+one. It is `nil` while none is down, but even then a finger may rest on a key. Most readers don't need it.
 
 A reader never presses keys. The game moves because the letter is down; the depth only says how far. So
 the keyboard has to keep typing while it reports depth.
@@ -72,6 +74,8 @@ engine's own rules:
 pip install lupa
 python tools/test_walk.py
 python tools/test_lean_crouch.py
+python tools/test_jump.py
+python tools/test_display.py
 python tools/test_reader.py
 python tools/test_options.py
 python tools/mutants.py
@@ -80,7 +84,8 @@ python tools/mutants.py
 The last one runs them all against broken copies of the scripts, to show that they can fail. If you change
 the scripts, add a test, and a broken copy that it catches.
 
-In the game, turn on **Show the values on screen** in the mod's options to see what your reader reports.
+In the game, the keys on the screen show what your reader reports, and say so if a key's depth or its letter is
+missing. **Show the values on screen** in the mod's options adds the numbers.
 
 ## Sending it in
 

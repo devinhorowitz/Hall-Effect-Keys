@@ -4,27 +4,32 @@ import random
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from pretend_game import CORE, RUN, SCRIPTS, WALK, Game, check, near, run  # noqa: E402
+from pretend_game import CORE, READER, RUN, SCRIPTS, WALK, Game, check, near, run  # noqa: E402
 
-F = SCRIPTS[CORE]
+F, X = SCRIPTS[CORE], SCRIPTS[READER]
 MUTANTS = {
     "never slower": (F, "walk.mine = walk.base * scale", "walk.mine = walk.base"),
-    "no walk key": (F, "level.hold_action(walk.key)", ""),
+    "no walk key": (F, "later(level.hold_action, walk.key)", ""),
     "walks at once": (F, "local SETTLE_MS = 100", "local SETTLE_MS = -1"),
     "speed not put back": (F, "    restore_speed(actor)\n    if walk.frame", "    if walk.frame"),
     "walking as fast as running": (F, "ramp(d, START, s.walk_until)) / run", "ramp(d, START, s.walk_until))"),
-    "aiming at running speed": (F, "or axr_main.weapon_is_zoomed or", "or"),
-    "leaning at running speed": (F, "local walks = quiet or has(state, LOOKOUT)", "local walks = quiet"),
+    "aiming like running": (F, "has(state, LOOKOUT) or axr_main.weapon_is_zoomed then", "has(state, LOOKOUT) then"),
+    "leaning like running": (F, "if crouched or has(state, LOOKOUT) or", "if crouched or"),
+    "crouching like running": (F, "if crouched or has(state, LOOKOUT) or", "if has(state, LOOKOUT) or"),
     "tired at running speed": (F, " or (has(state, WALK) and walk.held ~= frame - 1)", ""),
     "its own walk key counts": (F, "has(state, WALK) and walk.held ~= frame - 1", "has(state, WALK)"),
     "sprint slowed": (F, "has(state, SPRINT) or ", ""),
     "sprint key too late": (F, "now - sprint_at < 400", "false"),
-    "ladder slowed": (F, "has(state, CLIMB) or ", ""),
-    "low crouch by accident": (F, " and now >= duck.wait\n", "\n"),
-    "walk key while crouched": (F, "return false                                                    -- walking", "return walk.key ~= nil -- walking"),
-    "dead key ignored": (F, "now - walk.blind < LATE_MS or ", ""),
-    "late depth ignored": (F, "or now - (dir.held or -1000) > LATE_MS then", "then"),
-    "early end of depth": (F, "elseif now - walk.seen < LATE_MS then", "elseif false then"),
+    "ladder slowed": (F, "or has(state, CLIMB) or now", "or now"),
+    "low crouch by accident": (F, " and now >= duck.wait and", " and"),
+    "low crouch with the key half down": (F, " and duck.frame < frame - 1\n", "\n"),
+    "walk key while crouched": (F, "and not crouched and now >= duck.wait and duck.frame < frame - 1", ""),
+    "dead key ignored": (F, "if walk.blind >= frame - 1 or ", "if "),
+    "no depth is a full press": (F, "    return k.known\n", "    return depths[part] > 0\n"),
+    "a resting finger is a full press": (F, "elseif k.known and not k.shown and", "elseif k.known and"),
+    "a resting finger is a worn stick": (X, "    if still then return end\n    still = true\n    for _, v in pairs(at) do still = still and v == 0 end\n", ""),
+    "a key that is up counts": (F, "if is_down(PARTS[i]) then d = max", "if true then d = max"),
+    "a hidden key is deeper than the one that hides it": (F, "min(last[part], -d) or 0", "last[part] or 0"),
     "stopped player moves": (F, "if now == 0 then return end", ""),
     "saved speed kept": (F, "if not (walk.mine and abs(now - walk.mine) < 0.001) then walk.base = now end", "walk.base = now"),
     "other mod's speed lost": (F, "walk.base = now end", "walk.base = walk.base or now end"),
@@ -33,9 +38,12 @@ MUTANTS = {
     "own key taken away": (F, "if dik_to_bind(HIDDEN_KEY) == key_bindings.kACCEL then exec", "if true then exec"),
     "another action's key held": (F, "return dik_to_bind(dik) == key_bindings.kACCEL and dik or nil", "return dik"),
     "walk toggle ignored": (F, " or get_console_cmd(1, \"g_walk_toggle\") then return nil end", " then return nil end"),
-    "errors not caught": (F, "if not ok then return fail(result) end", "if not ok then error(result) end"),
-    "values kept after an error": (F, "    pcall(let_go, db.actor)\n", ""),
+    "errors not caught": (F, "if not ok then fail(result) end", "if not ok then error(result) end"),
+    "values kept after an error": (F, "    for i = 1, #LET_GO do pcall(LET_GO[i], db.actor) end                -- one of them may be what fails\n", ""),
+    "others' errors caught here": (F, "    later(level.hold_action, walk.key)\n", "    level.hold_action(walk.key)\n"),
     "flips at the line": (F, "local GAP = 0.05", "local GAP = -0.05"),
+    "a quick press runs below the line": (F, "(walk.runs and d >= s.walk_until - GAP)", "(not walk.light and d >= s.walk_until - GAP)"),
+    "runs on in the next press": (F, "walk.runs, walk.light, walk.since, walk.shown = false, false, nil, 0 end", "walk.light, walk.since, walk.shown = false, nil, 0 end"),
 }
 
 
@@ -47,6 +55,11 @@ def run_speed(d):
     return RUN * (0.6 + 0.4 * min(1, max(0, (d - 0.55) / 0.3)))
 
 
+def share(d):
+    """Of the game's own speed while aiming, leaning or crouched."""
+    return 0.3 + 0.7 * min(1, max(0, (d - 0.1) / 0.75))
+
+
 def full_press():
     g = Game().key("W", 1, 40).run(400)
     near("speed", g.speed, RUN)
@@ -54,6 +67,17 @@ def full_press():
     g.key("W", 0, 40).run(300)
     check("the walking speed is the game's again", g.accel == WALK, g.accel)
     check("no walking on the way down or up", not any(f["real"] & 32 for f in g.frames()))
+
+
+def quick_or_slow():
+    """The same depth is the same speed, however fast the finger gets there, and whatever it did before."""
+    for step in (6, 12, 18, 20, 21, 22, 23, 24, 30, 34, 40):
+        d, got = step / 40, []
+        for ms in (20, 60, 800):
+            got.append(Game().key("W", d, ms).run(ms + 500).speed)
+        got.append(Game().key("W", 1, 40).run(300).key("W", 0, 1).run(300).key("W", d, 1).run(600).speed)     # within a frame
+        near("at %s, from rest" % d, max(got), min(got), 0.001)
+        near("at %s" % d, got[0], walk_speed(d) if d <= 0.55 else run_speed(d))      # a stick shows a hair less than 0.55
 
 
 def light_press():
@@ -91,14 +115,32 @@ def deeper_is_faster():
 
 
 def no_burst():
-    """A light press starts slow: no moment at running speed, but for the frames the depth comes late."""
+    """A light press starts slow. Only the very first one may be fast, for the frames its depth comes late."""
     for lag in range(4):
         g = Game(setup="W.lag = %d" % lag)
+        for allowed in (lag, 0):
+            n = len(g.w.trace)
+            g.key("W", 0.3).run(600)
+            fast = [f for f in g.frames(n) if f["speed"] > walk_speed(0.3) * 1.05]
+            check("depth %d frames late: at most %d fast frames" % (lag, allowed), len(fast) <= allowed, len(fast))
+            near("speed", g.speed, walk_speed(0.3))
+            g.key("W", 0).run(600)
+
+
+def feathering():
+    """A finger that stays on the key and presses it as lightly as it can: never a moment at full speed."""
+    g = Game()
+    n = len(g.w.trace)
+    g.key("W", 0.16, 60, 0.18).run(30000)                           # it rests on the key, and there is no letter yet
+    check("stands", max(f["speed"] for f in g.frames(n)) == 0)
+    for depth, off in ((0.2, 0.04), (0.08, 0.04), (0.18, 0.04), (0.05, 0.04), (0.2, 0), (0, 0), (0.3, 0), (0, 0), (0.1, 0)):
+        g.key("W", depth, 60, 0.18, off).run(1000)                  # the letter stays, at the end even at a depth of 0
+        near("slow at %s" % depth, g.speed, walk_speed(depth))
+    check("never fast", max(f["speed"] for f in g.frames(n)) < walk_speed(0.3) * 1.02, max(f["speed"] for f in g.frames(n)))
+    for key in ("A", "S", "D"):                                     # and with the others, one after the other
         n = len(g.w.trace)
-        g.key("W", 0.3).run(600)
-        fast = [f for f in g.frames(n) if f["speed"] > walk_speed(0.3) * 1.05]
-        check("depth %d frames late: at most %d fast frames" % (lag, lag), len(fast) <= lag, len(fast))
-        near("speed", g.speed, walk_speed(0.3))
+        g.key("W", 0).key(key, 0.12, 60, 0.15).run(1200).key(key, 0.16, 30, 0.15).run(300).key(key, 0.08, 30, 0.15).run(300).key(key, 0).run(100)
+        check("%s: never fast" % key, 0 < max(f["speed"] for f in g.frames(n)) < walk_speed(0.2), max(f["speed"] for f in g.frames(n)))
 
 
 def letting_go():
@@ -157,6 +199,16 @@ def dead_key():
     near("both", g.speed, RUN)
 
 
+def keys_that_are_up():
+    """Only the keys the game moves by count, not one that is down but hasn't sent its letter, or one another key hides."""
+    g = Game().key("W", 0.2).key("D", 0.45, 60, 0.5).run(500)
+    near("no letter from it yet", g.speed, walk_speed(0.2))
+    g = Game().key("S", 1).run(300).key("W", 1).run(200).key("S", 0, 20).run(200).key("W", 0.2).run(500)
+    near("let go of behind another one", g.speed, walk_speed(0.2))
+    g = Game().key("S", 1).run(300).key("W", 1).run(200).key("S", 0.06).run(200).key("W", 0.2).key("D", 0.2).run(500)
+    near("almost let go of", g.speed, walk_speed(0.2))
+
+
 def sprinting():
     for depth in (1, 0.3):
         g = Game().key("W", depth).run(500).key("Shift", 1).run(150).key("Shift", 0).run(500)
@@ -168,27 +220,33 @@ def sprinting():
     near("holding the sprint key", g.speed, RUN * 2.08)
 
 
+def slower_stances():
+    """Aiming, leaning and crouching have one speed in the game. It goes over the whole press, not just the walking part."""
+    for name, setup, first, top in (("aiming", "W.zoom = true", None, WALK), ("leaning", None, "Q", WALK), ("crouched", None, "Ctrl", RUN * 0.45),
+                                    ("aiming in a crouch", "W.zoom = true", "Ctrl", WALK * 0.45)):
+        g, seen = Game(setup=setup), []
+        if first:
+            g.key(first, 1).run(400)
+        for d in (0.15, 0.3, 0.5, 0.6, 0.7, 0.8, 0.9):
+            near("%s at %s" % (name, d), g.key("W", d).run(400).speed, top * share(d))
+            seen.append(g.speed)
+        check("%s: faster with each step" % name, all(b > a * 1.05 for a, b in zip(seen, seen[1:6])), seen)
+    near("as slow as asked for", Game(setup="W.zoom = true", options={"main/aim_slowest": 60}).key("W", 0.12).run(400).speed, WALK * 0.6, 0.05)
+
+
 def crouching():
     """Crouching out of a light walk is the game's normal crouch, never the low one."""
     for ms in (20, 60, 200):
-        g = Game().key("W", 0.3).run(500).key("Ctrl", 1, ms).run(300).key("Ctrl", 0).run(600)
-        check("crouched", g.has("CROUCH"))
-        check("never in low crouch", all(f["box"] != 2 for f in g.frames()))
-        near("light press, crouched", g.speed, RUN * 0.45 * (0.4 + 0.6 * 0.2 / 0.75))
-        g.key("W", 1).run(300)
-        near("full press, crouched", g.speed, RUN * 0.45)
-
-
-def aiming():
-    g = Game(setup="W.zoom = true").key("W", 1).run(400)
-    near("full press", g.speed, WALK)
-    near("light press", g.key("W", 0.3).run(400).speed, walk_speed(0.3))
-
-
-def leaning_and_walking():
-    near("full press", Game().key("Q", 1).key("W", 1).run(500).speed, WALK)
-    near("just past the line", Game().key("Q", 1).key("W", 0.6).run(500).speed, WALK)
-    near("light press", Game().key("Q", 1).key("W", 0.3).run(500).speed, walk_speed(0.3))
+        for toggle in ("true", "false"):
+            g = Game(setup="W.toggle.g_crouch_toggle = " + toggle).key("W", 0.3).run(500).key("Ctrl", 1, ms).run(700)
+            check("crouched", g.has("CROUCH"))
+            near("light press, crouched", g.speed, RUN * 0.45 * share(0.3))
+            near("full press, crouched", g.key("W", 1).run(300).speed, RUN * 0.45)
+            near("walks on", g.key("W", 0.3).run(300).key("Ctrl", 0, ms).run(700).speed, walk_speed(0.3))
+            check("never in low crouch", all(f["box"] != 2 for f in g.frames()))
+    for where in ("ladder", "air"):
+        g = Game(setup="W.%s = true" % where).key("W", 0.3).key("Ctrl", 1).run(3000).do("W.%s = false" % where).run(500)
+        check("%s: nor with the key down for long before" % where, g.has("CROUCH") and all(f["box"] != 2 for f in g.frames()))
 
 
 def tired():
@@ -210,7 +268,8 @@ def diagonal():
 def a_camera_stops_the_player():
     """Another mod saves the speed, sets 0, and puts it back later, whichever moment it picks."""
     stop, back = "saved = db.actor:get_actor_walk_accel() db.actor:set_actor_walk_accel(0)", "db.actor:set_actor_walk_accel(saved)"
-    for when in (stop, "W.after_update = function() %s W.after_update = nil end" % stop):
+    for when in (stop, "W.after_update = function() %s W.after_update = nil end" % stop,
+                 "local done RegisterScriptCallback('on_key_hold', function() if not done then done = true %s end end)" % stop):
         g = Game().key("W", 0.3).run(500).do(when).run(500)
         check("the player stands", g.speed == 0, g.speed)
         g.do(back).run(300)
@@ -279,6 +338,19 @@ def an_error_stays_here():
     check("everything is put back", g.accel == WALK and g.w.look == 1 and g.w.bind.kACCEL[1] == 0)
 
 
+def an_error_of_another_mod():
+    """The walk key goes through the other mods' scripts as well. What fails there is theirs, and they hear of it."""
+    bad = {"other": "function on_game_start() RegisterScriptCallback('on_key_hold', function(dik) if dik == 1077 and fail then error('theirs') end end) end"}
+    g = Game(scripts=bad).key("W", 0.3).run(400)
+    try:
+        g.do("fail = true").run(100)
+        check("the error goes where it belongs", False)
+    except Exception as e:
+        check("theirs", "theirs" in str(e), e)
+    check("not blamed on this mod", "switched off" not in g.log, g.log)
+    near("and the mod goes on", g.do("fail = false").run(300).speed, walk_speed(0.3))
+
+
 def slow_and_fast_frames():
     for dt in (4, 8, 33, 66):
         g = Game(setup="W.dt = %d" % dt).key("W", 0.3).run(700)
@@ -287,9 +359,9 @@ def slow_and_fast_frames():
         near("full press", g.key("W", 1).run(400).speed, RUN)
 
 
-TESTS = [full_press, light_press, running_press, deeper_is_faster, no_burst, letting_go, one_frame_jumps, holds_still_at_the_line,
-         nothing_without_depth, dead_key, sprinting, crouching, aiming, leaning_and_walking, tired, ladder, diagonal,
-         a_camera_stops_the_player, another_mod_sets_the_speed, walk_key, switched_off, options_change, an_error_stays_here,
+TESTS = [full_press, quick_or_slow, light_press, running_press, deeper_is_faster, no_burst, feathering, letting_go, one_frame_jumps, holds_still_at_the_line,
+         nothing_without_depth, dead_key, keys_that_are_up, sprinting, slower_stances, crouching, tired, ladder, diagonal,
+         a_camera_stops_the_player, another_mod_sets_the_speed, walk_key, switched_off, options_change, an_error_stays_here, an_error_of_another_mod,
          slow_and_fast_frames]
 
 if __name__ == "__main__":
