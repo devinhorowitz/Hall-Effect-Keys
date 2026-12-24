@@ -50,7 +50,7 @@ on the controls: the mod goes by the keys set in the game.
 **On a Keychron:** open the [Keychron Launcher](https://launcher.keychron.com), then HE Mode, then Gamepad
 Analog. Pick a key on the drawing and the control below it. Turn on **XBox Mode** and **Enable or disable
 keyboard keys**. All of this belongs to one profile of the keyboard, which has to be the active one while
-you play.
+you play. Profile 3 is meant for it: **fn + P + C** switches to it, **fn + P + Z** back to profile 1.
 
 ## Installing
 
