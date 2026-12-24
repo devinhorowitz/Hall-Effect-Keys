@@ -5,6 +5,7 @@
 The first build. **Not tested in the game yet.**
 
 - Walking speed, lean angle and crouch height follow how far a key is pressed.
-- Reads keyboards that act as an Xbox controller while they still type.
+- Reads keyboards that act as an Xbox controller while they still type, and sees by itself which control
+  each key is on.
 - Options in MCM, in English and Russian.
 - `key-check.html` shows whether a keyboard sends letters and depth at the same time.

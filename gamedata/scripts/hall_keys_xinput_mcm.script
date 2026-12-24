@@ -7,9 +7,9 @@
     To add another way, start from a copy: docs/ADD-A-KEYBOARD.md.
 ]]
 
--- which control belongs to which key, unless the options say otherwise
 local PARTS = { "forward", "back", "left", "right", "lean_left", "lean_right", "crouch" }
-local DEFAULTS = {
+-- the control each key is usually on; one that is on another is found when it is pressed
+local USUAL = {
     forward = "ls_up", back = "ls_down", left = "ls_left", right = "ls_right",
     lean_left = "rs_left", lean_right = "rs_right", crouch = "lt",
 }
@@ -41,7 +41,8 @@ end
 
 local reader = { name = "an Xbox controller" }
 local at, rest = {}, {}         -- control -> how far it is moved, 0 to 1: now, and while no key was down
-local map, fixed                -- part -> control; true if the player chose the controller
+local map, auto = nil, {}       -- part -> its control; part -> true if the options leave that to the mod
+local fixed                     -- true if the player chose the controller
 local pad, next_look = 0, 0     -- the controller that is the keyboard, 0 to 3
 local rim = 1
 
@@ -77,7 +78,26 @@ end
 -- how far a control is moved; the stick of a worn controller is never quite at rest, and that is 0 too
 local function moved(control)
     local v = at[control] or 0
-    return v > (rest[control] or 0) + 0.03 and v or 0
+    return v > math.min(0.3, rest[control] or 0) + 0.03 and v or 0
+end
+
+local function taken(control)
+    for _, c in pairs(map) do if c == control then return true end end
+    return false
+end
+
+-- A key is down and its control rests. If exactly one control moves that no other key has, it is on that one.
+local function find_control(part)
+    local found
+    for control, v in pairs(at) do
+        if v > (rest[control] or 0) + 0.1 and not taken(control) then
+            if found then return end
+            found = control
+        end
+    end
+    if not found then return end
+    map[part] = found
+    printf("[Hall Effect Keys] %s is on %s", part, found)
 end
 
 local function option(id, default)
@@ -90,8 +110,12 @@ end
 local function load_options()
     map = {}
     for _, part in ipairs(PARTS) do
-        local control = option(part, DEFAULTS[part])
-        if control ~= "none" then map[part] = control end
+        local control = option(part, "auto")
+        auto[part] = control == "auto"
+        if not auto[part] and control ~= "none" then map[part] = control end
+    end
+    for _, part in ipairs(PARTS) do
+        if auto[part] and not taken(USUAL[part]) then map[part] = USUAL[part] end
     end
     local number = tonumber(option("pad", 0)) or 0
     fixed = number > 0
@@ -109,22 +133,28 @@ local function find(test)
     return false
 end
 
+-- A key is down and shows no depth. With two controllers, the keyboard is the other one if that shows
+-- the key on its usual control, further than any worn stick rests.
+local function look_elsewhere(part)
+    next_look = time_global() + 100
+    local control = auto[part] and USUAL[part] or map[part]
+    if control and find(function(i) return i ~= pad and (at[control] or 0) > 0.3 end) then
+        map[part] = control
+        printf("[Hall Effect Keys] the keyboard is %s", reader.name)
+    else
+        look_at(pad)
+    end
+end
+
 function reader.poll(depths, held)
     if not lib then return false end
     if not map then load_options() end
     if not look_at(pad) and (fixed or not find(function() return true end)) then return false end
-    local control = map[held]
     if not held then
-        for c, v in pairs(at) do rest[c] = math.max(0, math.min(0.3, v)) end
-    elseif control and not fixed and moved(control) == 0 and time_global() >= next_look then
-        -- The key is down and its control rests. With two controllers, the keyboard is the other one if
-        -- that shows the key, further than any worn stick rests.
-        next_look = time_global() + 100
-        if find(function(i) return i ~= pad and (at[control] or 0) > 0.3 end) then
-            printf("[Hall Effect Keys] the keyboard is %s", reader.name)
-        else
-            look_at(pad)
-        end
+        for c, v in pairs(at) do rest[c] = math.max(0, v) end
+    elseif moved(map[held]) == 0 then
+        if auto[held] then find_control(held) end
+        if moved(map[held]) == 0 and not fixed and time_global() >= next_look then look_elsewhere(held) end
     end
     for part, c in pairs(map) do depths[part] = held and moved(c) or at[c] end
     return true
@@ -138,10 +168,10 @@ end
 
 ---------------------------------------------------------------- its page in the options
 
-local CONTROLS = { "none", "ls_up", "ls_down", "ls_left", "ls_right", "rs_up", "rs_down", "rs_left", "rs_right", "lt", "rt" }
+local CONTROLS = { "auto", "none", "ls_up", "ls_down", "ls_left", "ls_right", "rs_up", "rs_down", "rs_left", "rs_right", "lt", "rt" }
 
 function on_mcm_load()
-    local controls, pads = {}, { { 0, "hall_keys_pad_auto" } }
+    local controls, pads = {}, { { 0, "hall_keys_auto" } }
     for i, id in ipairs(CONTROLS) do controls[i] = { id, "hall_keys_" .. id } end
     for i = 1, 4 do pads[i + 1] = { i, "hall_keys_pad_" .. i } end
     local rows = {
@@ -150,7 +180,7 @@ function on_mcm_load()
         { id = "pad", type = "list", val = 2, def = 0, content = pads, hint = "hall_keys_pad" },
     }
     for _, part in ipairs(PARTS) do
-        rows[#rows + 1] = { id = part, type = "list", val = 0, def = DEFAULTS[part], content = controls, hint = "hall_keys_" .. part }
+        rows[#rows + 1] = { id = part, type = "list", val = 0, def = "auto", content = controls, hint = "hall_keys_" .. part }
     end
     -- the second value puts the page under the mod's own entry
     return { id = "xinput", sh = true, text = "ui_mcm_menu_hall_keys_xinput", gr = rows }, "hall_keys"

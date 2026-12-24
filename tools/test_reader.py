@@ -9,16 +9,23 @@ from pretend_game import CORE, CROUCH, L, READER, ROOT, RUN, SCRIPTS, WALK, Game
 C, X = SCRIPTS[CORE], SCRIPTS[READER]
 MUTANTS = {
     "only the first controller": (X, "for i = 0, 3 do", "for i = 0, 0 do"),
-    "stays with a resting controller": (X, "if find(function(i) return i ~= pad and (at[control] or 0) > 0.3 end) then", "if false then"),
-    "a worn stick counts": (X, "return v > (rest[control] or 0) + 0.03 and v or 0", "return v"),
+    "stays with a resting controller": (X, "if control and find(", "if false and find("),
+    "a wrong find stays": (X, "local control = auto[part] and USUAL[part] or map[part]", "local control = map[part]"),
+    "a worn stick counts": (X, "return v > math.min(0.3, rest[control] or 0) + 0.03 and v or 0", "return v"),
     "a worn stick is the keyboard": (X, "(at[control] or 0) > 0.3 end", "(at[control] or 0) > 0 end"),
     "chosen controller ignored": (X, "fixed = number > 0", "fixed = false"),
     "chosen controller off by one": (X, "if fixed then use(number - 1) end", "if fixed then use(number) end"),
-    "leaves the chosen controller": (X, "elseif control and not fixed and", "elseif control and"),
+    "leaves the chosen controller": (X, "if moved(map[held]) == 0 and not fixed and", "if moved(map[held]) == 0 and"),
     "corner cut off": (X, "    k = (far + (1 - far) * k * near / far) / far\n", "    k = 1\n"),
     "up is down": (X, "at.ls_left, at.ls_right, at.ls_down, at.ls_up = -x, x, -y, y", "at.ls_left, at.ls_right, at.ls_down, at.ls_up = -x, x, y, -y"),
-    "options ignored": (X, "local control = option(part, DEFAULTS[part])", "local control = DEFAULTS[part]"),
-    "none is a control": (X, "if control ~= \"none\" then map[part] = control end", "map[part] = control == \"none\" and DEFAULTS[part] or control"),
+    "options ignored": (X, "local control = option(part, \"auto\")", "local control = \"auto\""),
+    "none is the usual control": (X, "auto[part] = control == \"auto\"", "auto[part] = control == \"auto\" or control == \"none\""),
+    "only the usual controls": (X, "        if auto[held] then find_control(held) end\n", ""),
+    "takes another key's control": (X, "+ 0.1 and not taken(control) then", "+ 0.1 then"),
+    "takes one that is never at rest": (X, "if v > (rest[control] or 0) + 0.1 and", "if v > 0.1 and"),
+    "takes either of two": (X, "            if found then return end\n", ""),
+    "looks for a chosen control": (X, "if auto[held] then find_control", "if true then find_control"),
+    "two keys on a chosen control": (X, "if auto[part] and not taken(USUAL[part]) then", "if auto[part] then"),
     "new options need a restart": (X, "RegisterScriptCallback(\"on_option_change\", function() map = nil end)", ""),
     "looks for others every frame": (X, "next_look = time_global() + 100", "next_look = 0"),
     "crashes without the library": (X, "if not lib then return false end", ""),
@@ -60,9 +67,62 @@ def other_controls():
     near("crouch left out", g.eyes, CROUCH, 0.001)
 
 
+LAYOUT = "W.where.Ctrl = 'rs_down' W.where.Space = 'rs_up' "       # in use on a Q6 HE: the right stick has four keys
+
+
+def keys_on_other_controls():
+    """Nothing is set in the options: the mod sees which control the crouch key moves."""
+    light = CROUCH + 0.25 * (1 - 0.2 / 0.75)
+    g = Game(setup=LAYOUT).key("Ctrl", 0.3).run(400)
+    near("the first press counts already", g.eyes, light, 0.006)
+    check("in the log", "crouch is on rs_down" in g.log, g.log)
+    near("deeper", g.key("Ctrl", 1).run(400).eyes, CROUCH, 0.001)
+    near("a full lean at the same time", g.key("Q", 1).run(400).tilt, -45)
+    near("and still crouched", g.eyes, CROUCH, 0.001)
+    g.key("Q", 0).key("Ctrl", 0).run(300).key("W", 0.3).run(500)
+    near("walking is as before", g.speed, RUN * 0.45 * (0.4 + 0.6 * 0.2 / 0.75))
+    # the jump key moves the same stick the other way
+    for before in ("", "crouched before"):
+        g = Game(setup=LAYOUT)
+        if before:
+            g.key("Ctrl", 1).run(300).key("Ctrl", 0).run(300).key("Ctrl", 1).run(300).key("Ctrl", 0).run(300)
+        g.key("Space", 1).run(100).key("Ctrl", 0.3).run(300)
+        near("jump key held: a crouch without a depth of its own", g.eyes, CROUCH, 0.001)
+        near("jump key up again", g.key("Space", 0).run(400).eyes, light, 0.006)
+
+
+def lean_on_the_triggers():
+    """The left trigger is the crouch key's until that is seen on another control."""
+    third = 45 * (0.15 + 0.85 * 0.2 / 0.75)
+    g = Game(setup=LAYOUT + "W.where.Q = 'lt' W.where.E = 'rt'")
+    near("the right one is free", g.key("E", 0.3).run(300).tilt, third)
+    near("the left one isn't yet", g.key("E", 0).run(300).key("Q", 0.3).run(300).tilt, -45)
+    g.key("Q", 0).run(300).key("Ctrl", 1).run(300).key("Ctrl", 0).run(300)
+    near("and is after a crouch", g.key("Q", 0.3).run(300).tilt, -third)
+
+
+def controls_that_are_not_the_keys():
+    """A key without depth doesn't take what belongs to another key, or what moves by itself."""
+    g = Game(setup="W.where.W = nil").key("W", 1).run(400).key("D", 0.3).run(400)
+    near("another key's control", g.speed, RUN)
+    for pad in ({"rt": 255}, {"rt": 128}, {"ry": 16000}):
+        g = Game(pads=(pad,)).key("W", 1).run(400)
+        near("one that is never at rest", g.speed, RUN)
+    g = Game(pads=({},)).key("W", 1).run(100).do("W.pads[1] = { rt = 100, ry = -20000 }").run(400)
+    near("two at once", g.speed, RUN)
+    g = Game(setup=LAYOUT, options={"xinput/crouch": "lt"}).key("Ctrl", 0.3).run(400)
+    near("a chosen control stays", g.eyes, CROUCH, 0.001)
+    g = Game(setup="W.where.W = 'rs_left' W.where.Q = 'rs_up'", options={"xinput/forward": "rs_left"}).key("W", 1).run(300).key("Q", 0.3).run(300)
+    near("nor has it two keys", g.tilt, -45 * (0.15 + 0.85 * 0.2 / 0.75), 0.06)
+    # someone moves a gamepad while W is down and the keyboard is in a profile without depth
+    g = Game(pads=({}, "keyboard"), setup="W.analog = false").key("W", 1).run(300).do("W.pads[1] = { ry = 20000 }").run(300)
+    g.do("W.pads[1] = {} W.analog = true").key("W", 0).run(1500).key("W", 0.5).run(400).key("W", 0.3).run(500)
+    near("the keyboard is found all the same", g.speed, slow(0.3))
+
+
 def new_options():
     g = Game(pads=({"rt": 0},)).run(300).do("W.options['hall_keys/xinput/forward'] = 'rt' W.send('on_option_change')").key("W", 1).run(100)
-    near("used at once", g.do("W.pads[1] = { rt = 77 }").run(500).speed, slow(0.3))
+    near("used at once", g.do("W.pads[1] = { rt = 77, ry = 20000 }").run(500).speed, slow(0.3))     # on its own the mod couldn't tell
 
 
 def second_controller():
@@ -203,7 +263,7 @@ def the_real_library():
     check("reads without an error", ok == "fine", ok)
 
 
-TESTS = [every_control, other_controls, new_options, second_controller, worn_controller_alone, chosen_controller, unplugged, corners,
+TESTS = [every_control, other_controls, keys_on_other_controls, lean_on_the_triggers, controls_that_are_not_the_keys, new_options, second_controller, worn_controller_alone, chosen_controller, unplugged, corners,
          few_reads, no_library, the_guides_example, bad_readers, the_real_library]
 
 if __name__ == "__main__":

@@ -139,7 +139,7 @@ end
 ACTIONS = { "kCROUCH", "kACCEL", "kSPRINT_TOGGLE", "kFWD", "kBACK", "kL_STRAFE", "kR_STRAFE", "kL_LOOKOUT", "kR_LOOKOUT", "kUSE" }
 key_bindings = {}
 for i, name in ipairs(ACTIONS) do key_bindings[name] = i + 4 end
-KEYS = { W = 17, S = 31, A = 30, D = 32, Q = 16, E = 18, Ctrl = 29, Shift = 42, X = 45, Up = 200, F = 33 }
+KEYS = { W = 17, S = 31, A = 30, D = 32, Q = 16, E = 18, Ctrl = 29, Shift = 42, X = 45, Up = 200, F = 33, Space = 57 }
 W.bind = { kFWD = { 17, 200 }, kBACK = { 31, 0 }, kL_STRAFE = { 30, 0 }, kR_STRAFE = { 32, 0 }, kL_LOOKOUT = { 16, 0 }, kR_LOOKOUT = { 18, 0 },
     kCROUCH = { 29, 0 }, kSPRINT_TOGGLE = { 42, 0 }, kACCEL = { 0, 0 }, kUSE = { 33, 0 } }
 
@@ -196,19 +196,27 @@ function W.move_key(name, depth, ms, point)
     W.keys[name] = k
 end
 
+-- which control each key is on, as set in the keyboard's software
+W.where = { W = "ls_up", S = "ls_down", A = "ls_left", D = "ls_right", Q = "rs_left", E = "rs_right", Ctrl = "lt" }
+
 -- what the keyboard's controller shows: 40 steps of travel, two keys to an axis, a circle for each stick
 local function controller()
-    local function d(name) return W.analog and math.floor((W.keys[name] and W.keys[name].at or 0) * 40 + 0.001) / 40 or 0 end
-    local function stick(neg, pos, up, down)
-        local x, y = d(pos) > d(neg) and d(pos) or -d(neg), d(up) > d(down) and d(up) or -d(down)
+    local on = {}
+    for name, control in pairs(W.where) do
+        on[control] = W.analog and math.floor((W.keys[name] and W.keys[name].at or 0) * 40 + 0.001) / 40 or 0
+    end
+    local function d(control) return on[control] or 0 end
+    local function stick(name)
+        local left, right, up, down = d(name .. "_left"), d(name .. "_right"), d(name .. "_up"), d(name .. "_down")
+        local x, y = right > left and right or -left, up > down and up or -down
         local out = math.sqrt(x * x + y * y)
         if out > 1.008 then x, y = x * 1.102 / out, y * 1.102 / out end
         local function int(v) return math.floor(math.max(-1, math.min(1, v)) * 32767) end
         return int(x), int(y)
     end
-    local lx, ly = stick("A", "D", "W", "S")
-    local rx, ry = stick("Q", "E", "", "")
-    return { lt = math.floor(d("Ctrl") * 255), rt = 0, lx = lx, ly = ly, rx = rx, ry = ry }
+    local lx, ly = stick("ls")
+    local rx, ry = stick("rs")
+    return { lt = math.floor(d("lt") * 255), rt = math.floor(d("rt") * 255), lx = lx, ly = ly, rx = rx, ry = ry }
 end
 
 local function input()

@@ -32,7 +32,8 @@ whatever the result.
 
 ## Setting up the keyboard
 
-In your keyboard's software, put these keys on these controls, and let them keep typing:
+In your keyboard's software, put each of these keys on a stick direction or trigger of its own, and let
+them keep typing. This is the usual way:
 
 | Key | Control |
 |---|---|
@@ -44,13 +45,15 @@ In your keyboard's software, put these keys on these controls, and let them keep
 Let each of them act after about half a millimeter. The game moves only once the letter arrives, so with
 a late letter there is no light press.
 
-If you use other controls, choose them on the mod's options page. If you play with other keys, put those
-on the controls: the mod goes by the keys set in the game.
+A key can also be on another control that none of these has: the mod sees which one moves when you press
+it. If it gets one wrong, choose it on the mod's options page. If you play with other keys, put those on the
+controls: the mod goes by the keys set in the game.
 
 **On a Keychron:** open the [Keychron Launcher](https://launcher.keychron.com), then HE Mode, then Gamepad
 Analog. Pick a key on the drawing and the control below it. Turn on **XBox Mode** and **Enable or disable
-keyboard keys**. All of this belongs to one profile of the keyboard, which has to be the active one while
-you play. Profile 3 is meant for it: **fn + P + C** switches to it, **fn + P + Z** back to profile 1.
+keyboard keys**; these two count for the whole keyboard. The controls and the actuation points belong to one
+profile, which has to be the active one while you play. Profile 3 is meant for it: **fn + P + C** switches to
+it, **fn + P + Z** back to profile 1.
 
 ## Installing
 

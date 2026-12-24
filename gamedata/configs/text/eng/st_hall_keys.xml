@@ -94,7 +94,7 @@
 		<text>How far below the game's crouch your eyes go at a full press. 0 is the game's own crouch.</text>
 	</string>
 	<string id="ui_mcm_hall_keys_xinput_about">
-		<text>For keyboards that act as an Xbox controller while they still type. In your keyboard's software, put the keys on the controls below, or choose here what they are on.</text>
+		<text>For keyboards that act as an Xbox controller while they still type. In your keyboard's software, put each key on a stick direction or trigger of its own. The mod sees which one it is when you press the key; if it gets one wrong, choose it here.</text>
 	</string>
 	<string id="ui_mcm_hall_keys_pad">
 		<text>Controller</text>
@@ -123,7 +123,7 @@
 	<string id="ui_mcm_hall_keys_crouch">
 		<text>Crouch</text>
 	</string>
-	<string id="ui_mcm_lst_hall_keys_pad_auto">
+	<string id="ui_mcm_lst_hall_keys_auto">
 		<text>Automatic</text>
 	</string>
 	<string id="ui_mcm_lst_hall_keys_pad_1">

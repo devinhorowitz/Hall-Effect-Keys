@@ -14,7 +14,7 @@ MUTANTS = {
     "two rows for one option": (O, '        check("show"),\n', '        check("show"),\n        check("walk_on"),\n'),
     "a setting read too early": (O, "local D = hall_keys and hall_keys.DEFAULTS", 'local D = ui_mcm.get("hall_keys/main/full") and hall_keys.DEFAULTS'),
     "a page on its own": (X, 'gr = rows }, "hall_keys"', 'gr = rows }, "hall_keys_xinput"'),
-    "a default not on its list": (X, 'crouch = "lt",', 'crouch = "l2",'),
+    "a default not on its list": (X, 'val = 0, def = "auto"', 'val = 0, def = "automatic"'),
     "no English text": (TEXTS["eng"], 'id="ui_mcm_hall_keys_full"', 'id="ui_mcm_hall_keys_ful"'),
     "no Russian text": (TEXTS["rus"], 'id="ui_mcm_lst_hall_keys_rt"', 'id="ui_mcm_lst_hall_keys_r2"'),
     "a value missing on screen": (TEXTS["rus"], "присед %s", "присед"),

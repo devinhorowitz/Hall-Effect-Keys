@@ -8,8 +8,8 @@ act as an Xbox controller while they still type.
 ## Your keyboard may work already
 
 Open [`key-check.html`](../key-check.html) in Chrome or Edge and follow it. If letters and depth arrive
-together, no new reader is needed. Put your keys on the controls listed in the
-[README](../README.md#setting-up-the-keyboard), or pick your own controls on the mod's options page.
+together, no new reader is needed: set the keyboard up as the
+[README](../README.md#setting-up-the-keyboard) says.
 Then [send a keyboard report](https://github.com/devinhorowitz/Hall-Effect-Keys/issues/new?template=keyboard.yml),
 so others can find it on the list.
 
