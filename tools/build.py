@@ -67,7 +67,7 @@ def install(mods):
 def pack():
     files = {"gamedata/" + f: read("gamedata", f) for f in mod_files()}
     files.update({f: read(f) for f in ("README.md", "CHANGELOG.md", "LICENSE", "key-check.html")})
-    # the clip plays only on the project page; anywhere else its link leads nowhere
+    # the clips play only on the project page; anywhere else their links lead nowhere
     files["README.md"] = re.sub(rb"(?m)^https://github\.com/user-attachments/\S+\n\n", b"", files["README.md"])
     os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
     path = os.path.join(ROOT, "build", "Hall-Effect-Keys-%s.zip" % version())

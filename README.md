@@ -74,7 +74,7 @@ You need the [Modded Exes](https://github.com/themrdemonized/xray-monolith) and
 2. Install the ZIP in Mod Organizer like any other mod, and turn it on.
 3. Start the game. Your keys are at the bottom of the screen.
 
-The options are under Mod Configuration, Hall Effect Keys.
+The options are under Mod Configuration, Hall Effect Keys. The mod is in English and Russian.
 
 ## Trying out your keys
 

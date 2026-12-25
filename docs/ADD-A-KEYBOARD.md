@@ -72,17 +72,13 @@ engine's own rules:
 
 ```
 pip install lupa
-python tools/test_walk.py
-python tools/test_lean_crouch.py
-python tools/test_jump.py
-python tools/test_display.py
-python tools/test_reader.py
-python tools/test_options.py
+python tools/build.py
 python tools/mutants.py
 ```
 
-The last one runs them all against broken copies of the scripts, to show that they can fail. If you change
-the scripts, add a test, and a broken copy that it catches.
+The first runs every `tools/test_*.py`, each of which also runs on its own. The second runs them against broken
+copies of the scripts, to show that they can fail. If you change the scripts, add a test, and a broken copy that
+it catches. `key-check.html` has tests of its own: `tools/test_key_check.html` says how to run them.
 
 In the game, the keys on the screen show what your reader reports, and say so if a key's depth or its letter is
 missing. **Show the values on screen** in the mod's options adds the numbers.

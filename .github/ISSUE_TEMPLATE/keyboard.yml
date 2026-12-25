@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Download this repository, open `key-check.html` in Chrome or Edge and follow it. It takes about a minute.
+        Download the [latest release](https://github.com/devinhorowitz/Hall-Effect-Keys/releases/latest), unpack it, open `key-check.html` in Chrome or Edge and follow it. It takes about a minute.
         A keyboard that doesn't work is worth a report too.
   - type: input
     id: keyboard
@@ -30,4 +30,4 @@ body:
     id: game
     attributes:
       label: In the game
-      description: If you tried the mod, how did walking, leaning and crouching go? If something is off, turn on "Show the values on screen" in the mod's options, try it again, and paste the lines that begin with [Hall Effect Keys] from the game's log.
+      description: If you tried the mod, how did walking, leaning, crouching and, if you turned it on, the wind-up jump go? If something is off, turn on "Show the values on screen" in the mod's options, try it again, and paste the lines that begin with [Hall Effect Keys] from the game's log.
