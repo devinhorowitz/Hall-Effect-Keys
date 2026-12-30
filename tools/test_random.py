@@ -48,7 +48,7 @@ local function down(...)
 end
 -- Pressed beside a finger that rests too lightly for its letter, a jump key without a depth looks like that finger's key.
 local function spare_jump()
-    if W.bind.kJUMP[2] ~= 45 then return false end
+    if W.bind.kJUMP[2] ~= 45 and W.where.Space then return false end
     for _, k in pairs(W.keys) do
         if k.at > 0 and not k.letter then return true end
     end
@@ -318,7 +318,7 @@ class Player:
             g.do("local dik = bind_to_dik(key_bindings.kCROUCH) level.press_action(dik) level.release_action(dik)")
             self.pass_time(1200)
         if self.own("toggle.g_lookout_toggle") and g.has("LEAN"):
-            g.do("local dik = bind_to_dik(key_bindings.%s) level.press_action(dik) level.release_action(dik)" % ("kL_LOOKOUT" if g.tilt < 0 else "kR_LOOKOUT"))
+            g.do("local left = bit.band(W.wish, 8192) ~= 0 local dik = bind_to_dik(left and key_bindings.kL_LOOKOUT or key_bindings.kR_LOOKOUT) level.press_action(dik) level.release_action(dik)")
             self.pass_time(500)
         if self.own("toggle.g_walk_toggle"):                # and a walk that a key of the player's has switched on
             g.do("W.wish = bit.band(W.wish, bit.bnot(32))")

@@ -10,8 +10,19 @@ permissions:
 
 jobs:
   tests:
+    name: ${{ matrix.name }}
     runs-on: windows-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Every test, also beside Head Look's newest scripts, and the ZIP
+            run: python tools/build.py --zip
+          - name: The tests notice a broken mod
+            run: python tools/mutants.py
+          - name: Random games nobody has played yet
+            run: python tools/test_random.py 1000 ${{ github.run_number }}000
     defaults:
       run:
         working-directory: Hall-Effect-Keys
@@ -28,9 +39,4 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install lupa==2.8
-      - name: Every test, also beside Head Look's newest scripts, and the ZIP
-        run: python tools/build.py --zip
-      - name: The tests notice a broken mod
-        run: python tools/mutants.py
-      - name: Random games nobody has played yet
-        run: python tools/test_random.py 1000 ${{ github.run_number }}000
+      - run: ${{ matrix.run }}
