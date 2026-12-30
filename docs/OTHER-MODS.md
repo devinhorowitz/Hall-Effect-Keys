@@ -64,7 +64,7 @@ script, the function, and what becomes of its answer.
 | **Extended MovementSFX** (a part of GAMMA) | steps, clothes and gear are softer in the player's own ears. Creatures don't hear what a script plays |
 | **Stealth Overhaul Reworked** | its noise radius shrinks with `loudness()`. Read |
 | **AlifeTactics** | running, walking or crouching, not the depth. If Stealth Overhaul Reworked leaves steps to it, turn off **Movement noise** in AlifeTactics to have them by depth. Read |
-| **INVERNO's** snow | it plays steps of its own there, by running, walking or crouching |
+| **INVERNO's** snow | it plays steps of its own there, by running, walking or crouching. Creatures don't hear them |
 
 A mod that uses `set_sound_ai_range` for all steps can do so: this one listens in, takes a light step's share of it, and puts
 it back. It has to be set after this mod has started, so in `actor_on_first_update` or later.
