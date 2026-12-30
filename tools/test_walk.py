@@ -11,7 +11,9 @@ MUTANTS = {
     "never slower": (F, "walk.mine = walk.base * scale", "walk.mine = walk.base"),
     "no walk key": (F, "later(level.hold_action, walk.key)", ""),
     "walks at once": (F, "local SETTLE_MS = 100", "local SETTLE_MS = -1"),
-    "a crouch out of a fall is a low one": (F, "if now < duck.wait and has(state, JUMP + FALL) then", "if false then"),
+    "a crouch out of a fall is a low one": (F, "now < duck.wait and has(state, JUMP + FALL + CLIMB) then", "false then"),
+    "a crouch after a ladder is a low one": (F, "if has(state, CLIMB) and duck.was or now", "if now"),
+    "a long ladder is forgotten": (F, "has(state, JUMP + FALL + CLIMB) then", "has(state, JUMP + FALL) then"),
     "speed not put back": (F, "    restore_speed(actor)\n    if walk.frame", "    if walk.frame"),
     "walking as fast as running": (F, "ramp(d, START, s.walk_until)) / run", "ramp(d, START, s.walk_until))"),
     "aiming like running": (F, "has(state, LOOKOUT) or axr_main.weapon_is_zoomed then", "has(state, LOOKOUT) then"),
@@ -293,12 +295,19 @@ def quiet_again():
     late = loud(g.key("Ctrl", 1).run(100).key("Ctrl", 0).run(100).do("W.air = false"), 1500)
     check("let go of before the crouch began", not g.has("CROUCH") and late < 200, late)
     # a toggle that can't begin for a long time: not even for a moment is that a low crouch
+    watched = "W.where.Ctrl = nil low = 0 W.after_update = function() if W.box == 2 then low = low + 1 end end"
     for what in ("air", "ladder", "vehicle"):
-        g = Game(setup="W.where.Ctrl = nil low = 0 W.after_update = function() if W.box == 2 then low = low + 1 end end").key("W", 0.3).run(600)
+        g = Game(setup=watched).key("W", 0.3).run(600)
         if what != "vehicle":
             g.do("W.%s = true" % what).run(300)
         g.do("level.press_action(29) level.release_action(29) W.%s = true" % what).run(4000).do("W.%s = false" % what).run(300)
         check("waited for (%s)" % what, g.has("CROUCH") and g.lua.globals().low == 0, g.w.real, g.lua.globals().low)
+    # a ladder ends one, but the toggle is still on: after a fall from there it goes on
+    g = Game(setup=watched).key("Ctrl", 1).run(100).key("Ctrl", 0).run(600).key("W", 0.3).run(300)
+    check("crouched before the ladder", g.has("CROUCH"))
+    check("not on it", not g.do("W.ladder = true").run(3000).has("CROUCH"))
+    g.do("W.ladder, W.air = false, true").run(700).do("W.air = false").run(300)
+    check("and again below it, not low", g.has("CROUCH") and g.lua.globals().low == 0, g.w.real, g.lua.globals().low)
 
 
 def tired():

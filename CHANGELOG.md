@@ -19,7 +19,8 @@ Not tried in the game yet.
 - Fixed: while you held the crouch key, the game's menu found your crouch toggle turned off and could save it like that.
 - Fixed: the wind-up jump let go of a car's handbrake. In cars and at mounted guns the mod now leaves the keys alone.
 - Fixed: light steps were loud for more than a second after a crouch with a key that sends no depth.
-- Fixed: a crouch key pressed in the game's menu, or during a long fall, could make a low crouch.
+- Fixed: a crouch key pressed in the game's menu or during a long fall could make a low crouch, and so could a toggled
+  crouch after a fall from a ladder.
 
 ## 0.2.0 — 2026-12-24
 

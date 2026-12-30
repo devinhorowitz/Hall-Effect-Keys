@@ -793,7 +793,9 @@ local function on_update()
     if tilt.frame ~= frame and not has(state, LOOKOUT) then straighten(actor) end
     local was_riding = riding
     riding = actor.get_attached_vehicle ~= nil and actor:get_attached_vehicle() ~= nil
-    if now < duck.wait and has(state, JUMP + FALL) then duck.wait = now + CROUCH_MS end      -- it can't begin in the air
+    -- a crouch can't begin in the air or on a ladder; and one that a ladder has ended, but not its toggle, begins again
+    if has(state, CLIMB) and duck.was or now < duck.wait and has(state, JUMP + FALL + CLIMB) then duck.wait = now + CROUCH_MS end
+    duck.was = has(state, CROUCH)
     if not riding then
         jump_goes_on(actor, state, now)
         place_eyes(actor, state, now)
