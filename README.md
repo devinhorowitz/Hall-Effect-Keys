@@ -9,7 +9,8 @@ https://github.com/user-attachments/assets/e6ce910f-421c-4f2d-8d59-68cba8057c93
 **Version 0.2.0** is the newest release. Tried in GAMMA on a Keychron Q6 HE: walking, leaning, crouching and the
 wind-up jump work. Other keyboards haven't been tried yet, so please say how yours does.
 
-What is marked *0.3.0* is in the files here, but in no release and not tried in the game yet.
+What is marked *0.3.0* is in the files here, but in no release yet. It has been played in GAMMA on the same keyboard.
+How loud and how far your steps are heard comes from the game's code and files, and hasn't been checked in the game.
 
 ## What it does
 
