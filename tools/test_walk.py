@@ -11,19 +11,26 @@ MUTANTS = {
     "never slower": (F, "walk.mine = walk.base * scale", "walk.mine = walk.base"),
     "no walk key": (F, "later(level.hold_action, walk.key)", ""),
     "walks at once": (F, "local SETTLE_MS = 100", "local SETTLE_MS = -1"),
+    "a crouch out of a fall is a low one": (F, "if now < duck.wait and has(state, JUMP + FALL) then", "if false then"),
     "speed not put back": (F, "    restore_speed(actor)\n    if walk.frame", "    if walk.frame"),
     "walking as fast as running": (F, "ramp(d, START, s.walk_until)) / run", "ramp(d, START, s.walk_until))"),
     "aiming like running": (F, "has(state, LOOKOUT) or axr_main.weapon_is_zoomed then", "has(state, LOOKOUT) then"),
     "leaning like running": (F, "if crouched or has(state, LOOKOUT) or", "if crouched or"),
     "crouching like running": (F, "if crouched or has(state, LOOKOUT) or", "if has(state, LOOKOUT) or"),
+    "crouched no slower than aiming": (F, "crouched and s.crouch_slowest or s.aim_slowest", "s.aim_slowest"),
+    "aiming as slow as crouched": (F, "crouched and s.crouch_slowest or s.aim_slowest", "s.crouch_slowest"),
     "tired at running speed": (F, " or (has(state, WALK) and walk.held ~= frame - 1)", ""),
     "its own walk key counts": (F, "has(state, WALK) and walk.held ~= frame - 1", "has(state, WALK)"),
     "sprint slowed": (F, "has(state, SPRINT) or ", ""),
     "sprint key too late": (F, "now - sprint_at < 400", "false"),
     "ladder slowed": (F, "or has(state, CLIMB) or now", "or now"),
+    "waits for a crouch that ends": (F, "duck.wait = ends and -1000 or now + CROUCH_MS", "duck.wait = now + CROUCH_MS"),
+    "waits for one that never comes": (F, "if followed or not toggle then duck.wait = -1000 end", "if followed then duck.wait = -1000 end"),
     "low crouch by accident": (F, " and now >= duck.wait and", " and"),
-    "low crouch with the key half down": (F, " and duck.frame < frame - 1\n", "\n"),
-    "walk key while crouched": (F, "and not crouched and now >= duck.wait and duck.frame < frame - 1", ""),
+    "low crouch with the key half down": (F, " and duck.held < frame - 1\n", "\n"),
+    "low crouch when a script holds the key": (F, "if action == key_bindings.kCROUCH then duck.held", "if action == key_bindings.kCROUCH and by_hand(dik) then duck.held"),
+    "low crouch out of the game's menu": (F, "    toggle_back()\n    walk.light, walk.since = false, nil\n", "    toggle_back()\n"),
+    "walk key while crouched": (F, "and not crouched and now >= duck.wait and duck.held < frame - 1", ""),
     "dead key ignored": (F, "if walk.blind >= frame - 1 or ", "if "),
     "no depth is a full press": (F, "    return k.known\n", "    return depths[part] > 0\n"),
     "a resting finger is a full press": (F, "elseif k.known and not k.shown and", "elseif k.known and"),
@@ -43,7 +50,7 @@ MUTANTS = {
     "others' errors caught here": (F, "    later(level.hold_action, walk.key)\n", "    level.hold_action(walk.key)\n"),
     "flips at the line": (F, "local GAP = 0.05", "local GAP = -0.05"),
     "a quick press runs below the line": (F, "(walk.runs and d >= s.walk_until - GAP)", "(not walk.light and d >= s.walk_until - GAP)"),
-    "runs on in the next press": (F, "walk.runs, walk.light, walk.since, walk.shown = false, false, nil, 0 end", "walk.light, walk.since, walk.shown = false, nil, 0 end"),
+    "runs on in the next press": (F, "walk.runs, walk.light, walk.since, walk.shown, walk.share = false, false, nil, 0, 1 end", "walk.light, walk.since, walk.shown, walk.share = false, nil, 0, 1 end"),
 }
 
 
@@ -55,9 +62,12 @@ def run_speed(d):
     return RUN * (0.6 + 0.4 * min(1, max(0, (d - 0.55) / 0.3)))
 
 
-def share(d):
-    """Of the game's own speed while aiming, leaning or crouched."""
-    return 0.3 + 0.7 * min(1, max(0, (d - 0.1) / 0.75))
+def share(d, slowest=0.3):
+    """Of the game's own speed while aiming or leaning; crouched it begins lower."""
+    return slowest + (1 - slowest) * min(1, max(0, (d - 0.1) / 0.75))
+
+
+CRAWL = 0.15
 
 
 def full_press():
@@ -222,16 +232,18 @@ def sprinting():
 
 def slower_stances():
     """Aiming, leaning and crouching have one speed in the game. It goes over the whole press, not just the walking part."""
-    for name, setup, first, top in (("aiming", "W.zoom = true", None, WALK), ("leaning", None, "Q", WALK), ("crouched", None, "Ctrl", RUN * 0.45),
-                                    ("aiming in a crouch", "W.zoom = true", "Ctrl", WALK * 0.45)):
+    for name, setup, first, top, slowest in (("aiming", "W.zoom = true", None, WALK, 0.3), ("leaning", None, "Q", WALK, 0.3),
+                                             ("crouched", None, "Ctrl", RUN * 0.45, CRAWL), ("aiming in a crouch", "W.zoom = true", "Ctrl", WALK * 0.45, CRAWL)):
         g, seen = Game(setup=setup), []
         if first:
             g.key(first, 1).run(400)
         for d in (0.15, 0.3, 0.5, 0.6, 0.7, 0.8, 0.9):
-            near("%s at %s" % (name, d), g.key("W", d).run(400).speed, top * share(d))
+            near("%s at %s" % (name, d), g.key("W", d).run(400).speed, top * share(d, slowest))
             seen.append(g.speed)
         check("%s: faster with each step" % name, all(b > a * 1.05 for a, b in zip(seen, seen[1:6])), seen)
     near("as slow as asked for", Game(setup="W.zoom = true", options={"main/aim_slowest": 60}).key("W", 0.12).run(400).speed, WALK * 0.6, 0.05)
+    g = Game(options={"main/crouch_slowest": 5}).key("Ctrl", 1).run(400).key("W", 0.1, off=0.04, point=0.05).run(400)
+    near("the slowest crawl there is", g.speed, RUN * 0.45 * 0.05)
 
 
 def crouching():
@@ -240,13 +252,53 @@ def crouching():
         for toggle in ("true", "false"):
             g = Game(setup="W.toggle.g_crouch_toggle = " + toggle).key("W", 0.3).run(500).key("Ctrl", 1, ms).run(700)
             check("crouched", g.has("CROUCH"))
-            near("light press, crouched", g.speed, RUN * 0.45 * share(0.3))
+            near("light press, crouched", g.speed, RUN * 0.45 * share(0.3, CRAWL))
             near("full press, crouched", g.key("W", 1).run(300).speed, RUN * 0.45)
             near("walks on", g.key("W", 0.3).run(300).key("Ctrl", 0, ms).run(700).speed, walk_speed(0.3))
             check("never in low crouch", all(f["box"] != 2 for f in g.frames()))
     for where in ("ladder", "air"):
         g = Game(setup="W.%s = true" % where).key("W", 0.3).key("Ctrl", 1).run(3000).do("W.%s = false" % where).run(500)
         check("%s: nor with the key down for long before" % where, g.has("CROUCH") and all(f["box"] != 2 for f in g.frames()))
+    # pressed while the game's menu is open, it is heard of only once it is down
+    g = Game(setup="W.toggle.g_crouch_toggle = false").key("W", 0.3).run(600).do("W.main_menu = 'opens'").run(100).key("Ctrl", 1).run(300).do("W.main_menu = nil").run(500)
+    check("the game's menu: nor with the key pressed in there", g.has("CROUCH") and all(f["box"] != 2 for f in g.frames()))
+
+
+def crouched_by_a_script():
+    """Another mod holds the crouch key for the player, who goes on walking: nor is that a low crouch."""
+    crouch = "local c = bind_to_dik(key_bindings.kCROUCH) "
+    for held in ("level.hold_action(c)", "level.press_action(c) level.hold_action(c) level.release_action(c)"):
+        for options in ({}, {"main/crouch_on": False}):
+            g = Game(options=options, setup="W.toggle.g_crouch_toggle = false").key("W", 0.3).run(600)
+            for _ in range(10):
+                g.do(crouch + held).run(1)
+            check("crouched", g.has("CROUCH"), held)
+            check("not low", all(f["box"] != 2 for f in g.run(600).frames()), held)
+            near("quiet again", g.speed, walk_speed(0.3))
+            check("for the game too", g.has("WALK"))
+
+
+def quiet_again():
+    """The walk key would make a crouch a low one, so it is left alone until the crouch has begun. If none comes, there is nothing to wait for."""
+    def loud(g, ms):
+        n = len(g.w.trace)
+        return sum(not f["real"] & 48 for f in g.run(ms).frames(n)) * 17
+
+    g = Game(setup="W.where.Ctrl = nil").key("W", 0.3).run(600).key("Ctrl", 1).run(100).key("Ctrl", 0).run(900)
+    check("a toggle, on", g.has("CROUCH"))
+    late = loud(g.key("Ctrl", 1).run(100).key("Ctrl", 0), 1500)
+    check("off again: a light press is quiet at once", not g.has("CROUCH") and late < 200, late)
+    # the key is no toggle, and is let go of while the player is still in the air
+    g = Game(setup="W.where.Ctrl = nil W.toggle.g_crouch_toggle = false").key("W", 0.3).run(600).do("W.air = true").run(200)
+    late = loud(g.key("Ctrl", 1).run(100).key("Ctrl", 0).run(100).do("W.air = false"), 1500)
+    check("let go of before the crouch began", not g.has("CROUCH") and late < 200, late)
+    # a toggle that can't begin for a long time: not even for a moment is that a low crouch
+    for what in ("air", "ladder", "vehicle"):
+        g = Game(setup="W.where.Ctrl = nil low = 0 W.after_update = function() if W.box == 2 then low = low + 1 end end").key("W", 0.3).run(600)
+        if what != "vehicle":
+            g.do("W.%s = true" % what).run(300)
+        g.do("level.press_action(29) level.release_action(29) W.%s = true" % what).run(4000).do("W.%s = false" % what).run(300)
+        check("waited for (%s)" % what, g.has("CROUCH") and g.lua.globals().low == 0, g.w.real, g.lua.globals().low)
 
 
 def tired():
@@ -360,7 +412,7 @@ def slow_and_fast_frames():
 
 
 TESTS = [full_press, quick_or_slow, light_press, running_press, deeper_is_faster, no_burst, feathering, letting_go, one_frame_jumps, holds_still_at_the_line,
-         nothing_without_depth, dead_key, keys_that_are_up, sprinting, slower_stances, crouching, tired, ladder, diagonal,
+         nothing_without_depth, dead_key, keys_that_are_up, sprinting, slower_stances, crouching, crouched_by_a_script, quiet_again, tired, ladder, diagonal,
          a_camera_stops_the_player, another_mod_sets_the_speed, walk_key, switched_off, options_change, an_error_stays_here, an_error_of_another_mod,
          slow_and_fast_frames]
 

@@ -99,11 +99,11 @@ def on_screen():
     g = Game().key("W", 0.3).run(500)
     check("nothing unless asked for", g.w.screen is None, g.w.screen)
     g = Game(options={"main/show": True, "main/keys": False}).key("W", 0.3).key("Ctrl", 0.3).run(800)
-    check("the values", re.fullmatch(r"move (29|30) 0 0 0  lean 0 0  crouch (29|30)  jump 0  speed 49%  eyes -11 cm", g.w.screen), g.w.screen)
+    check("the values", re.fullmatch(r"move (29|30) 0 0 0  lean 0 0  crouch (29|30)  jump 0  speed 38%  eyes -11 cm", g.w.screen), g.w.screen)
 
 
 LINE = r"\[Hall Effect Keys\] keys (\d+) (\d+) (\d+) (\d+) (\d+) (\d+) (\d+) (\d+), speed (\d+), eyes (-?\d+);" \
-       r" measured ([\d.]+) m/s, tilt (-?[\d.]+), eyes (\d+); state (\d+), walk speed ([\d.]+)"
+       r" measured ([\d.]+) m/s, tilt (-?[\d.]+), eyes (\d+); state (\d+), walk speed ([\d.]+), loudness (\d+)"
 
 
 def in_the_log():
@@ -122,6 +122,7 @@ def in_the_log():
     near("the speed measured", last[10], g.speed * 0.2)
     check("the first line looks back 200 ms, not to the last time", first[10] > 0.2, first)
     check("walking", int(last[13]) == 1 + 32 and last[14] == WALK, last)
+    near("as loud as it is fast", last[15], 100 * g.speed / WALK)
     near("the eyes", last[12], 100 * STAND, 0.01)
     n = len(g.w.log)
     for pitch in (0, 0.9, -1.2):
@@ -131,7 +132,7 @@ def in_the_log():
     last = lines(g, n)[-1]
     near("the eyes in a crouch", last[12], 100 * g.w.eyes, 0.01)
     near("as high as asked for", last[9], 100 * (g.eyes - STAND), 0.05)
-    g = Game(options={"main/show": True, "main/keys": False}, setup="device = nil").key("W", 0.3).run(1500)
+    g = Game(options={"main/show": True, "main/keys": False}, setup="local own = device function device() local d = own() d.cam_right = nil return d end").key("W", 0.3).run(1500)
     check("an error there stops only that", g.log.count("can't show the values") == 1 and "switched off" not in g.log, g.log)
     near("the mod goes on", g.speed, WALK * (0.5 + 0.5 * 0.2 / 0.45))
 
@@ -150,6 +151,8 @@ def any_setting_is_safe():
                     options[page + "/" + row["id"]] = r.random() < 0.8
         toggle = r.random() < 0.5
         g = Game(options=options, setup="W.toggle.g_crouch_toggle = %s W.where.Space = 'rs_up' W.where.Ctrl = '%s'" % (str(toggle).lower(), r.choice(["lt", "rs_down"])))
+        if options["main/crouch_on"]:                       # once alone: Space may hide it on their axis, and as long as it shows no depth it is the game's
+            g.key("Ctrl", 1).run(300).key("Ctrl", 0).run(300)
         for _ in range(40):
             g.key(r.choice(["W", "A", "S", "D", "Q", "E", "Ctrl", "Shift", "Space"]), r.choice([0, 0.2, 0.4, 0.6, 0.8, 1]), r.choice([20, 60, 150])).run(r.choice([60, 200]))
         check("no error", "!" not in g.log, options, g.log)
@@ -171,7 +174,7 @@ def deeper_is_faster():
     """Whatever the sliders say, pressing further never slows the player down."""
     r = random.Random(7)
     for n in range(12):
-        options = {"main/full": r.randint(50, 100), "main/walk_until": r.randint(20, 90), "main/walk_slowest": r.randint(20, 100),
+        options = {"main/full": r.randint(50, 100), "main/walk_until": r.randint(20, 90), "main/walk_slowest": r.randint(5, 100),
                    "main/run_slowest": r.randint(42, 100)}
         g, last = Game(options=options), 0
         for step in range(5, 41):

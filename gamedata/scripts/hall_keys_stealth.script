@@ -1,0 +1,97 @@
+--[[
+    The slower the player goes, the quieter: for the game, and for other mods that say how loud the player is.
+
+    They have one loudness for walking, one for running and one for a crouch, because without this mod there is one
+    speed for each. hall_keys.loudness() is how much of that is left at the speed the key asks for, from 0 to 1.
+    Below it goes into the game's own steps and into the mods that are known here. Any other mod can ask for it itself:
+    docs/OTHER-MODS.md
+]]
+
+local function quieter(loud)
+    return type(loud) == "number" and loud * hall_keys.loudness() or loud
+end
+
+-- a mod's name, its script and the function in there; and what becomes of its answer: first comes what the function
+-- was asked, then what it answered
+local MODS = {
+    -- the volume of steps, clothes and gear in the player's own ears; it is a part of GAMMA
+    { "Extended MovementSFX", "footstep_sounds", "get_move_state", function(_, state, loud, ...)
+        return state, quieter(loud), ...
+    end },
+    -- a factor for how far away the player's steps are heard
+    { "Stealth Overhaul Reworked", "stealth_mcm", "get_config", function(option, value, ...)
+        if option == "noise_scale" then value = quieter(value) end
+        return value, ...
+    end },
+}
+
+-- The game's own steps are what stalkers and mutants hear. How loud they are is fixed, but how far they carry can be set
+-- since the Modded Exes of 2026.12.19: for all steps at once, and it counts as a sound starts. The player's starts right
+-- after this callback, so the limit is there for that one, and gone with the player's next update.
+local CARRIES = 30              -- meters: the player's steps in GAMMA. The base game's carry 5 to 15, so there it counts later
+local set_range                 -- the game's function
+local least, most = 0, 0        -- what another mod may have set with it, for all of the game; there is no asking for that
+local limited = false
+
+local function listen()
+    set_range = set_sound_ai_range
+    if not set_range then return end
+    local clear = clear_sound_ai_ranges
+    _G.set_sound_ai_range = function(kind, from, to)
+        set_range(kind, from, to)
+        if kind == snd_type.monster_step then least, most = from, to end
+    end
+    _G.clear_sound_ai_ranges = function()
+        clear()
+        least, most = 0, 0
+    end
+end
+
+-- Before those, a script can only keep a step silent: so it is once it would be too quiet for the best ears there are.
+-- A snork's begin at 0.02 (SoundThreshold in its config), and a step is as loud as its power times 0.7
+-- (hud_step_sound_vol_k).
+local FAINTEST = 0.02 / 0.7
+
+local function on_footstep(material, power, hud_view, flags)
+    local loud = hall_keys.loudness()
+    if loud >= 1 then return end
+    if set_range then
+        local meters = least > 0 and math.max(CARRIES, least) or CARRIES
+        if most > 0 then meters = math.min(meters, most) end
+        limited = true
+        set_range(snd_type.monster_step, 0, meters * loud)
+    elseif flags and type(power) == "number" and power * loud < FAINTEST then
+        flags.ret_value = false
+    end
+end
+
+local function after_the_step()
+    if not limited then return end
+    limited = false
+    set_range(snd_type.monster_step, least, most)
+end
+
+local function on_first_update()
+    local found = {}
+    for i = 1, #MODS do
+        local name, script, what, change = unpack(MODS[i])
+        local mod = rawget(_G, script)
+        local ask = type(mod) == "table" and rawget(mod, what)
+        if type(ask) == "function" then
+            mod[what] = function(...)
+                return change((...), ask(...))
+            end
+            found[#found + 1] = name
+        end
+    end
+    if found[1] then printf("[Hall Effect Keys] slower is quieter in %s", table.concat(found, ", ")) end
+end
+
+function on_game_start()
+    if not (hall_keys and hall_keys.loudness) then return end
+    listen()
+    RegisterScriptCallback("actor_on_first_update", on_first_update)
+    RegisterScriptCallback("actor_on_footstep", on_footstep)
+    RegisterScriptCallback("actor_on_update", after_the_step)
+    RegisterScriptCallback("actor_on_net_destroy", after_the_step)      -- the limit would outlive this game
+end

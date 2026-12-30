@@ -1,5 +1,6 @@
 """Finding the keyboard and reading it: the reader for Xbox controllers, and what the mod promises other readers."""
 import os
+import random
 import re
 import sys
 
@@ -9,40 +10,67 @@ from pretend_game import CORE, CROUCH, L, READER, ROOT, RUN, SCRIPTS, STAND, WAL
 C, X = SCRIPTS[CORE], SCRIPTS[READER]
 MUTANTS = {
     "only the first controller": (X, "for i = 0, 3 do", "for i = 0, 0 do"),
-    "stays with a resting controller": (X, "if control and find(", "if false and find("),
-    "a wrong find stays": (X, "local control = auto[part] and USUAL[part] or map[part]", "local control = map[part]"),
+    "stays with a resting controller": (X, "if find(shows_one, now) then", "if false then"),
+    "a wrong find stays": (X, "part, control = held, auto[held] and USUAL[held] or map[held]", "part, control = held, map[held]"),
     "a worn stick counts": (X, "return v > (still and 0 or math.min(0.3, rest[control] or 0) + 0.03) and v or 0", "return v"),
-    "only the first key is looked for": (C, "        if is_down(PARTS[i]) and last[PARTS[i]] == 0 then held = PARTS[i] end\n", ""),
+    "only one key is looked for": (X, "if control and at[control] > 0.3 then return true end", "return control and at[control] > 0.3"),
+    "a script's key is a finger's": (C, "    if by_hand(dik) then\n        hand[key[1]] = frame\n        read(now, key[1])\n    end", "    if true then\n        hand[key[1]] = frame\n        read(now, key[1])\n    end"),
     "a key without a depth changes the keyboard": (X, "        if moved(c) > 0 then return end\n", ""),
     "a hidden key is up": (X, "d > 0 and d or -moved(OTHER_WAY[c])", "d"),
     "no jump key": (X, "\"crouch\", \"jump\" }\n-- the control", "\"crouch\" }\n-- the control"),
-    "a worn stick is the keyboard": (X, "(at[control] or 0) > 0.3 end", "(at[control] or 0) > 0 end"),
+    "a worn stick is the keyboard": (X, "if control and at[control] > 0.3 then", "if control and at[control] > 0 then"),
     "chosen controller ignored": (X, "fixed = number > 0", "fixed = false"),
     "chosen controller off by one": (X, "if fixed then use(number - 1) end", "if fixed then use(number) end"),
-    "leaves the chosen controller": (X, "if moved(map[held]) == 0 and not fixed and", "if moved(map[held]) == 0 and"),
+    "leaves the chosen controller": (X, "if not fixed and now >= next_look", "if now >= next_look"),
     "corner cut off": (X, "    k = (far + (1 - far) * k * near / far) / far\n", "    k = 1\n"),
     "up is down": (X, "at.ls_left, at.ls_right, at.ls_down, at.ls_up = -x, x, -y, y", "at.ls_left, at.ls_right, at.ls_down, at.ls_up = -x, x, y, -y"),
     "options ignored": (X, "local control = option(part, \"auto\")", "local control = \"auto\""),
     "none is the usual control": (X, "auto[part] = control == \"auto\"", "auto[part] = control == \"auto\" or control == \"none\""),
-    "only the usual controls": (X, "        if auto[held] then find_control(held) end\n", ""),
-    "takes another key's control": (X, "+ 0.1 and not taken(control) then", "+ 0.1 then"),
-    "takes one that is never at rest": (X, "if v > (rest[control] or 0) + 0.1 and", "if v > 0.1 and"),
-    "takes either of two": (X, "            if found then return end\n", ""),
-    "looks for a chosen control": (X, "if auto[held] then find_control", "if true then find_control"),
-    "two keys on a chosen control": (X, "if auto[part] and not taken(USUAL[part]) then", "if auto[part] then"),
-    "new options need a restart": (X, "RegisterScriptCallback(\"on_option_change\", function() map = nil end)", ""),
-    "looks for others every frame": (X, "next_look = time_global() + 100", "next_look = 0"),
+    "a depth without a key is kept quiet": (X, "        if not owner(control) then depths.other = math.max(depths.other, moved(control)) end\n", ""),
+    "every depth is without a key": (X, "if not owner(control) then depths.other", "do depths.other"),
+    "only the usual controls": (X, "        find_controls(fingers, now)\n", ""),
+    "takes another key's control": (X, "local part = not known and began_with(control, lacks)", "local part = began_with(control, lacks)"),
+    "takes one that hardly moves": (X, "if v <= 0.1 then", "if v <= 0 then"),
+    "a slow press is an early one": (X, "elseif not began[control] or v > low[control] + 0.1 then", "elseif not began[control] then"),
+    "only the first way down counts": (X, "low[control] = math.min(low[control], v)", "low[control] = math.max(low[control], v)"),
+    "takes either of two": (X, "only = only == nil and control", "only = control"),
+    "guesses between two controls": (X, "strange[part] = strange[part] == nil and control", "strange[part] = control"),
+    "guesses between two keys": (X, "any = any == nil and part", "any = part"),
+    "guesses between two at the same time": (X, "near = near == nil and part", "near = part"),
+    "two keys are always a guess": (X, "return any or near", "return any"),
+    "it is the newest key's": (X, "if since < pressed[part] + EARLY_MS then near", "if since > pressed[part] then near"),
+    "a hidden key has no depth": (X, " and moved(OTHER_WAY[own]) == 0 then lacks", " then lacks"),
+    "a guess is for good": (X, "if not (is_sure(alone) or is_sure(whose)) then", "if not whose then"),
+    "a guess is as good as sure": (X, "if not (is_sure(alone) or is_sure(whose)) then", "if false then"),
+    "what is sure is for good": (X, "if doubt[alone] >= DOUBT_MS then", "if false then"),
+    "what is sure changes at once": (X, "SURE_MS, DOUBT_MS = 100, 300", "SURE_MS, DOUBT_MS = 100, 0"),
+    "what is sure changes by a later movement": (X, "elseif began[only] < pressed[alone] + EARLY_MS then", "else"),
+    "nothing is ever sure": (X, "SURE_MS, DOUBT_MS = 100, 300", "SURE_MS, DOUBT_MS = 1e9, 300"),
+    "doubts add up for good": (X, "(sure[alone] or 0) + passed, {}", "(sure[alone] or 0) + passed, doubt"),
+    "a resting finger gives its control away": (X, "local EARLY_MS = 250 ", "local EARLY_MS = 1e9 "),
+    "so does a key on its way up": (X, "now - (seen[whose] or -1000) < UP_MS or", "fingers[whose] or"),
+    "one control for two keys": (X, "    if other then map[other], sure[other] = nil, nil end\n", ""),
+    "looks for a chosen control": (X, "elseif auto[alone] and moved(", "elseif moved("),
+    "guesses a chosen control": (X, "if auto[part] and not is_sure(part)", "if not is_sure(part)"),
+    "takes a chosen control away": (X, " and (auto[whose] or not whose)", ""),
+    "guesses it away": (X, " or not auto[whose])", ")"),
+    "two keys on a chosen control": (X, "if auto[part] and not owner(USUAL[part]) then", "if auto[part] then"),
+    "new options need a restart": (X, "if map and all_options() ~= chosen then map = nil end", ""),
+    "any mod's options undo it": (X, "if map and all_options() ~= chosen then", "if map then"),
+    "looks for others every frame": (X, "next_look = now + 100", "next_look = 0"),
+    "asks where none is every time": (X, "empty[i] = now + 3000", "empty[i] = now"),
+    "one rim for all": (X, "    rims[i] = math.max(rims[i] or 1, out)\n    local k = 1 - (rims[i] - out) / 0.1", "    rims[1] = math.max(rims[1] or 1, out)\n    local k = 1 - (rims[1] - out) / 0.1"),
     "crashes without the library": (X, "if not lib then return false end", ""),
     "takes the name another mod needs": (X, "uint32_t hall_keys_get_state(uint32_t index, hall_keys_state* state) __asm__(\"XInputGetState\");",
                                          "uint32_t XInputGetState(uint32_t index, hall_keys_state* state);"),
-    "a broken reader stops the mod": (C, "local ok, there = pcall(r.poll, depths, held)", "local ok, there = true, r.poll(depths, held)"),
+    "a broken reader stops the mod": (C, "local ok, there = pcall(r.poll, depths, held, fingers)", "local ok, there = true, r.poll(depths, held, fingers)"),
     "a broken reader is asked again": (C, "if not readers[i].broken and ask(readers[i], held) then", "if ask(readers[i], held) then"),
     "never looks again": (C, "reader, next_search, keys = nil, now + SEARCH_MS, {}", "reader, next_search, keys = nil, now + 1e9, {}"),
     "looks for a keyboard every frame": (C, "        next_search = now + SEARCH_MS\n        for", "        for"),
     "wild values believed": (C, "depths[part] = d == d and max(0, min(1, d)) or 0", "depths[part] = d"),
-    "old values stay": (C, "    for i = 1, #PARTS do depths[PARTS[i]] = 0 end\n    local ok", "    local ok"),
+    "old values stay": (C, "    for i = 1, #PARTS do depths[PARTS[i]] = 0 end\n    depths.other = 0\n", "    depths.other = 0\n"),
     "never at rest": (C, "        read(now)\n    end\n    if (s.show", "    end\n    if (s.show"),
-    "read more than once a frame": (C, "if read_at == frame then return end", ""),
+    "read more than once a frame": (C, "if read_at == now then return end", ""),
 }
 
 
@@ -57,6 +85,23 @@ def low(d):
 
 
 VALUES = {"main/show": True, "main/keys": False}                # the values as a text where the game puts messages
+
+KEYS = {"W": "forward", "S": "back", "A": "left", "D": "right", "Q": "lean_left", "E": "lean_right", "Ctrl": "crouch", "Space": "jump"}
+CONTROLS = ("ls_up", "ls_down", "ls_left", "ls_right", "rs_up", "rs_down", "rs_left", "rs_right", "lt", "rt")
+
+
+def controls(g):
+    """key -> the control the mod takes it to be on."""
+    found = g.lua.eval("""(function()
+        local function inside(f, name)
+            for i = 1, 250 do
+                local n, v = debug.getupvalue(f, i)
+                if n == name or not n then return v end
+            end
+        end
+        return inside(inside(hall_keys_xinput_mcm.on_game_start, "reader").poll, "map") or {}
+    end)()""")
+    return {key: found[part] for key, part in KEYS.items()}
 
 
 def every_control():
@@ -119,13 +164,143 @@ def a_first_press_beside_another_key():
 
 
 def lean_on_the_triggers():
-    """The left trigger is the crouch key's until that is seen on another control."""
+    """The left trigger is usually the crouch key's, but a lean key that is pressed alone there has it at once."""
     third = 45 * (0.15 + 0.85 * 0.2 / 0.75)
     g = Game(setup=LAYOUT + "W.where.Q = 'lt' W.where.E = 'rt'")
     near("the right one is free", g.key("E", 0.3).run(300).tilt, third)
-    near("the left one isn't yet", g.key("E", 0).run(300).key("Q", 0.3).run(300).tilt, -45)
+    near("the left one is too", g.key("E", 0).run(300).key("Q", 0.3).run(300).tilt, -third)
     g.key("Q", 0).run(300).key("Ctrl", 1).run(300).key("Ctrl", 0).run(300)
-    near("and is after a crouch", g.key("Q", 0.3).run(300).tilt, -third)
+    near("and still is after a crouch", g.key("Q", 0.3).run(300).tilt, -third)
+
+
+def a_script_holds_a_key():
+    """Head Look, for one, holds Q or E down by script. No finger is on the key then, so its control isn't the one that moves."""
+    hold = "function on_game_start() RegisterScriptCallback('actor_on_update', function() if holds then level.hold_action(bind_to_dik(key_bindings.kL_LOOKOUT)) end end) end"
+    for name in ("a_script", "script"):                         # it hears of an update before this mod, or after it
+        g = Game(setup=LAYOUT, scripts={name: hold}).do(name + ".holds = true").run(300)
+        near("leans", g.tilt, -45)
+        near("the first press of another key", g.key("Ctrl", 0.3).run(400).eyes, low(0.3), 0.006)
+        g.key("Ctrl", 0).run(300).do(name + ".holds = false").run(300)
+        near("and the next", g.key("Ctrl", 0.3).run(400).eyes, low(0.3), 0.006)
+        check("nothing was found for the key that no finger is on", "lean_left is on" not in g.log, g.log)
+
+
+def a_guess_is_put_right():
+    """With two keys down it can be a guess which one moves a control. The first press of one alone settles it."""
+    # the jump key isn't on the controller, and the depth of the lean key comes long before its letter
+    g = Game(setup="W.where.Space = nil W.where.E = 'rt'").key("W", 1).run(300).key("Space", 1).run(50).key("E", 0.45, 60, 0.5).run(200)
+    check("it can be the jump key's", controls(g)["Space"] == "rt", controls(g))
+    g.key("E", 1, 60, 0.5).run(300)
+    check("and still can, with both down", controls(g)["Space"] == "rt", controls(g))
+    g.key("E", 0).key("W", 0).key("Space", 0).run(400).key("E", 1, 60, 0.5).run(100)
+    check("it is the lean key's", controls(g)["E"] == "rt" and controls(g)["Space"] is None, controls(g))
+    near("which leans by it", g.key("E", 0.3, 60, 0.5).run(400).tilt, 45 * (0.15 + 0.85 * 0.2 / 0.75))
+    # two keys without a depth, pressed at about the same time, and one control moves: whose it is shows when one comes up
+    g = Game(setup="W.where.Space = nil W.where.Ctrl = 'rs_down'").key("Space", 1).run(50).key("Ctrl", 1).run(300)
+    check("no guess", controls(g)["Ctrl"] == "lt" and controls(g)["Space"] is None, controls(g))
+    check("the crouch key's", controls(g.key("Space", 0).run(300))["Ctrl"] == "rs_down", controls(g))
+    # and pressed one after the other: it is the one's that was pressed when it began to move
+    g = Game(setup="W.where.W = nil W.where.S = nil W.where.Ctrl = 'rs_down'").key("W", 1).run(300).key("S", 1).run(500).key("Ctrl", 0.6).run(300)
+    check("the newest", controls(g)["Ctrl"] == "rs_down" and controls(g)["W"] == "ls_up" and controls(g)["S"] == "ls_down", controls(g))
+    g = Game(setup="W.where.Ctrl = nil W.where.D = 'rt' W.lag = 3").key("D", 1).run(17).key("S", 0.5).run(200).key("Ctrl", 1).run(400)
+    check("not the newest", controls(g)["D"] == "rt" and controls(g)["Ctrl"] == "lt", controls(g))
+    # one lean key hides the other, which doesn't mean that this one has no depth
+    g = Game(setup=LAYOUT).key("E", 0.6).run(200).key("Q", 0.3).run(200).key("Ctrl", 1).run(200)
+    check("beside a hidden key", controls(g)["Ctrl"] == "rs_down" and controls(g)["Q"] == "rs_left", controls(g))
+    # one that was just let go of is still on its way up
+    g = Game(setup="W.where.Space = nil W.lag = 3").key("W", 1).run(300).key("Q", 1).run(150).key("Q", 0, 17).key("Space", 1, 17).run(40)
+    check("a key on its way up", controls(g.run(200))["Q"] == "rs_left", controls(g))
+
+
+def a_slow_first_press():
+    """The letter can come long after the key began to move. What tells is that its control goes deeper just then."""
+    for ms in (800, 4000):
+        g = Game(setup=LAYOUT).key("Ctrl", 1, ms, 0.5).run(ms + 200)
+        check("all the way in %d ms" % ms, controls(g)["Ctrl"] == "rs_down", controls(g))
+    g = Game(setup=LAYOUT)
+    for depth in (0.45, 0.2, 0.54):
+        g.key("Ctrl", depth, 60, 0.5).run(600)
+    check("halfway, up a little, and down again", controls(g)["Ctrl"] == "rs_down", controls(g))
+
+
+def what_is_known_stays():
+    """A key that isn't on the controller doesn't get the control of one that is, whatever the other fingers do."""
+    def rests(g, depth=0.4):                                    # deep, but not far enough for its letter
+        return g.key("W", depth, 60, 0.5, 0.45)
+
+    for known in (True, False):
+        g = Game(setup="W.where.Space = nil")
+        if known:
+            rests(g, 1).run(300)
+        rests(g).run(600)
+        for _ in range(5):
+            g.key("Space", 1).run(300).key("Space", 0).run(100)
+        check("beside a finger that rests on a key", controls(g)["W"] == "ls_up" and controls(g)["Space"] is None, controls(g))
+    for others in ("", "D"):
+        g = rests(Game(setup="W.where.Space = nil"), 1).run(400)
+        rests(g, 0).run(400)
+        for key in others:
+            g.key(key, 1).run(400)
+        rests(g.key("Space", 1)).run(200)
+        check("both at once, %s held" % (others or "nothing"), controls(g)["W"] == "ls_up" and controls(g)["Space"] is None, controls(g))
+    for _ in range(5):
+        rests(g.key("D", 0).key("Space", 0), 0).run(400).key("W", 1, 60, 0.5).run(200).key("W", 0).run(400)
+        rests(g.key("Space", 1)).run(150)
+        check("again and again", controls(g)["W"] == "ls_up", controls(g))
+    for others in ("", "D"):
+        g = Game(setup="W.where.Space = nil", options={"xinput/forward": "ls_up"})
+        for key in others:
+            g.key(key, 1).run(400)
+        rests(g.key("Space", 1)).run(600)
+        check("nor one that the player has chosen, %s held" % (others or "nothing"), controls(g)["W"] == "ls_up" and controls(g)["Space"] is None, controls(g))
+    # the other lean key goes deeper, but not far enough for its letter: all that moves is on the other side
+    g = Game(setup=LAYOUT).key("E", 1).run(400).key("E", 0.3).run(400).key("Q", 0.4, 60, 0.5).run(600)
+    check("a lean key that the other one hides", controls(g)["E"] == "rs_right" and controls(g)["Q"] == "rs_left", controls(g))
+
+
+def new_settings_in_the_keyboard():
+    """Its own program can put a key on another control while the game runs."""
+    g = Game().key("Q", 1).run(400).key("Q", 0).run(400).do("W.where.Q = 'rt'").key("Q", 1).run(600)
+    near("followed again", g.key("Q", 0.3).run(300).tilt, -45 * (0.15 + 0.85 * 0.2 / 0.75))
+    g = Game()
+    for swapped in (False, True):
+        if swapped:
+            g.do("W.where.Q, W.where.E = 'rs_right', 'rs_left'")
+        for key in "QE":
+            g.key(key, 1).run(600).key(key, 0).run(400)
+    check("two change places", (controls(g)["Q"], controls(g)["E"]) == ("rs_right", "rs_left"), controls(g))
+
+
+def any_keyboard():
+    """Any layout, with nothing set in the options. Once each key was pressed alone the mod has them all, whatever was
+    typed before that, and nothing that is typed later changes it."""
+    for n in range(20):
+        r = random.Random(n)
+        where = dict(zip(KEYS, r.sample(CONTROLS, 8)))
+        if n % 2:
+            where[r.choice(list(KEYS))] = None                  # a key that isn't on the controller
+        dt = r.choice([8, 17, 28])
+        g = Game(setup="".join("W.where.%s = %s " % (k, "'%s'" % c if c else "nil") for k, c in where.items()) + "W.dt = %d W.lag = %d" % (dt, r.randint(0, 40 // dt)))
+
+        def type_on():
+            for key in r.sample(list(KEYS), r.choice([1, 1, 2, 3])):
+                g.key(key, r.choice([0, 0.3, 0.6, 1]), r.choice([20, 40, 90]))
+            g.run(r.choice([30, 60, 150, 400]))
+
+        def wrong():
+            return {key: c for key, c in controls(g).items() if where[key] and c != where[key]}
+
+        for _ in range(25):
+            type_on()
+        for key in KEYS:
+            g.key(key, 0)
+        g.run(400)
+        for key in r.sample(list(KEYS), 8):
+            g.key(key, r.choice([0.4, 0.7, 1])).run(200).key(key, 0).run(350)
+        check("keyboard %d: all known" % n, not wrong(), wrong(), where)
+        for _ in range(15):
+            type_on()
+            check("keyboard %d: and they stay" % n, not wrong(), wrong(), where)
 
 
 def controls_that_are_not_the_keys():
@@ -139,6 +314,8 @@ def controls_that_are_not_the_keys():
     near("two at once", g.speed, RUN)
     g = Game(setup=LAYOUT, options={"xinput/crouch": "lt"}).key("Ctrl", 0.3).run(400)
     near("a chosen control stays", g.eyes, CROUCH, 0.001)
+    g = Game(setup=LAYOUT, options={"xinput/crouch": "lt"}).key("W", 1).run(300).key("Ctrl", 0.3).run(400)
+    near("beside another key too", g.eyes, CROUCH, 0.001)
     g = Game(setup="W.where.W = 'rs_left' W.where.Q = 'rs_up'", options={"xinput/forward": "rs_left"}).key("W", 1).run(300).key("Q", 0.3).run(300)
     near("nor has it two keys", g.tilt, -45 * (0.15 + 0.85 * 0.2 / 0.75), 0.06)
     # someone moves a gamepad while W is down and the keyboard is in a profile without depth
@@ -150,6 +327,8 @@ def controls_that_are_not_the_keys():
 def new_options():
     g = Game(pads=({"rt": 0},)).run(300).do("W.options['hall_keys/xinput/forward'] = 'rt' W.send('on_option_change')").key("W", 1).run(100)
     near("used at once", g.do("W.pads[1] = { rt = 77, ry = 20000 }").run(500).speed, slow(0.3))     # on its own the mod couldn't tell
+    g = Game(setup=LAYOUT).key("Ctrl", 1).run(300).key("Ctrl", 0).run(300).do("W.send('on_option_change')").run(100)
+    check("another mod's options: what was found stays", controls(g)["Ctrl"] == "rs_down", controls(g))
 
 
 def second_controller():
@@ -159,6 +338,9 @@ def second_controller():
         near("a full press finds the keyboard", g.speed, RUN)
         check("in the log", "the keyboard is Xbox controller 2" in g.log, g.log)
         near("then a light one works", g.key("W", 0.3).run(500).speed, slow(0.3))
+    for first, second in (("Q", "Ctrl"), ("Ctrl", "Q")):
+        g = Game(pads=({}, "keyboard"), setup="W.where.%s = nil" % first).key(first, 1).run(300).key(second, 1).run(300)
+        check("%s will do, beside a key without a depth" % second, "the keyboard is Xbox controller 2" in g.log, g.log)
     g = Game(pads=({}, {"ly": 5000}, "keyboard")).key("W", 1).run(300)
     check("a worn stick doesn't pass for the keyboard", "the keyboard is Xbox controller 3" in g.log, g.log)
     near("full speed", g.speed, RUN)
@@ -169,6 +351,8 @@ def worn_controller_alone():
     g = Game(pads=({"ly": 6000, "lx": 3000, "rx": 5000},)).key("W", 1).key("Q", 1).run(400)
     near("the game's own walk", g.speed, WALK)
     near("the game's own lean", g.tilt, -45)
+    g = Game(pads=({},)).run(300).do("W.pads[1] = { rx = 2500 }").key("W", 1).run(400)
+    near("one that trembles", g.speed, RUN)
 
 
 def chosen_controller():
@@ -196,6 +380,9 @@ def corners():
     g.key("D", 0.3).run(400)
     shown = [int(x) for x in re.findall(r"-?\d+", g.w.screen)][:4]
     check("one light, one full", shown[0] >= 97 and 25 <= shown[3] <= 36, g.w.screen)
+    # a gamepad whose stick goes further than a circle is not the measure for the keyboard
+    g = Game(pads=({"lx": 32767, "ly": 32767}, "keyboard")).run(300).do("W.pads[1] = {}").run(300).key("W", 1).run(300).key("D", 1).run(500)
+    near("beside a gamepad", g.speed, RUN)
 
 
 def few_reads():
@@ -214,7 +401,7 @@ def few_reads():
     g = Game(pads=({},))
     n, f = g.w.reads, len(g.w.trace)
     g.key("W", 1).run(5000)
-    check("looking at the others ten times a second", g.w.reads - n <= (len(g.w.trace) - f) + 300, g.w.reads - n)
+    check("looking for others, but hardly ever where none is: that takes long", g.w.reads - n <= (len(g.w.trace) - f) + 70, g.w.reads - n)
     g = Game(pads=())
     n = g.w.reads
     g.key("W", 1).run(10000)
@@ -243,6 +430,15 @@ def the_guides_example():
     g = Game(pads=("keyboard",), setup=setup + "there = nil", scripts={"hall_keys_example": example}).key("W", 0.3).run(500)
     near("not there: the next reader", g.speed, slow(0.3))
     check("asked before the one for controllers", "found an Xbox controller" in g.log and g.lua.globals().polls >= 1, g.log)
+
+
+def a_depth_without_a_key():
+    """What moves while nobody can tell whose it is: the picture says no key lacks its depth then."""
+    listen = "function on_game_start() local draw = hall_keys_display.draw hall_keys_display.draw = function(depths, ...) other = depths.other return draw(depths, ...) end end"
+    g = Game(setup="W.where.W = 'rt' W.where.Ctrl = 'rs_down'", scripts={"listener": listen}).key("W", 0.6).key("Ctrl", 0.6).run(400)
+    near("two keys at once, on controls that nobody has", g.lua.eval("listener.other"), 0.6)
+    check("known after one alone", g.key("Ctrl", 0).run(500).lua.eval("listener.other") == 0 and controls(g)["W"] == "rt", controls(g))
+    check("none at rest", g.key("W", 0).run(500).lua.eval("listener.other") == 0)
 
 
 def bad_readers():
@@ -286,7 +482,7 @@ def the_real_library():
         on_game_start()
         local depths = {}
         for _, held in ipairs({ false, "forward", "crouch" }) do
-            local fine, there = pcall(reader.poll, depths, held or nil)
+            local fine, there = pcall(reader.poll, depths, held or nil, held and { [held] = true } or {})
             if not fine then return tostring(there) end
             if there then
                 for k, v in pairs(depths) do if not (v >= -1 and v <= 1.01) then return k .. " " .. v end end
@@ -298,7 +494,8 @@ def the_real_library():
     check("reads without an error", ok == "fine", ok)
 
 
-TESTS = [every_control, other_controls, keys_on_other_controls, a_first_press_beside_another_key, lean_on_the_triggers, controls_that_are_not_the_keys, new_options, second_controller, worn_controller_alone, chosen_controller, unplugged, corners,
+TESTS = [a_slow_first_press, a_depth_without_a_key, every_control, other_controls, keys_on_other_controls, a_first_press_beside_another_key, lean_on_the_triggers, a_script_holds_a_key, a_guess_is_put_right,
+         what_is_known_stays, new_settings_in_the_keyboard, any_keyboard, controls_that_are_not_the_keys, new_options, second_controller, worn_controller_alone, chosen_controller, unplugged, corners,
          few_reads, no_library, the_guides_example, bad_readers, the_real_library]
 
 if __name__ == "__main__":

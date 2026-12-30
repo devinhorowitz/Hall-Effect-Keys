@@ -55,13 +55,19 @@
 		<text>Slowest while aiming (%)</text>
 	</string>
 	<string id="ui_mcm_hall_keys_aim_slowest_desc">
-		<text>Your speed at the lightest press while you aim, lean or are crouched, compared with the game's speed for that. From there it rises over the whole press.</text>
+		<text>Your speed at the lightest press while you aim or lean, compared with the game's speed for that. From there it rises over the whole press.</text>
+	</string>
+	<string id="ui_mcm_hall_keys_crouch_slowest">
+		<text>Slowest while crouched (%)</text>
+	</string>
+	<string id="ui_mcm_hall_keys_crouch_slowest_desc">
+		<text>Your speed at the lightest press while you are crouched, compared with the game's speed for that. From there it rises over the whole press.</text>
 	</string>
 	<string id="ui_mcm_hall_keys_walk_quiet">
 		<text>A light press is quiet</text>
 	</string>
 	<string id="ui_mcm_hall_keys_walk_quiet_desc">
-		<text>The game sees a light press as walking, so your steps are as quiet as with the walk key. If you have no walk key, the mod gives that action a hidden one while you play. Off: you are as slow, but as loud as when running.</text>
+		<text>The game sees a light press as walking, so your steps are as quiet as with the walk key. If you have no walk key, the mod gives that action a hidden one while you play. The slower you go, the less far your steps are heard, down to a crawl that hardly anyone notices; with Modded Exes before 2026.12.19 only a slow crawl gains from that. Off: you are as slow, but as loud as at full speed.</text>
 	</string>
 	<string id="ui_mcm_hall_keys_lean_heading">
 		<text>Leaning</text>

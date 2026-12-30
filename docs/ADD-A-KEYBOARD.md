@@ -20,7 +20,7 @@ This is a whole reader. Save it as `gamedata/scripts/hall_keys_<name>.script`:
 ```lua
 local reader = { name = "my keyboard" }                 -- a few words for the log
 
-function reader.poll(depths, held)
+function reader.poll(depths, held, fingers)
     local keys = read_my_keyboard()                     -- your part
     if not keys then return false end                   -- the keyboard isn't there
     depths.forward, depths.back, depths.left, depths.right = keys.W, keys.S, keys.A, keys.D
@@ -45,8 +45,11 @@ What `poll` has to do:
 - Be quick. It is called once per frame while one of the eight keys is down or the keys are on the screen, and
   about once a second otherwise.
 
-`held` names a key that is down right now, by its name in `depths`. If one of them shows no depth, it is that
-one. It is `nil` while none is down, but even then a finger may rest on a key. Most readers don't need it.
+Most readers need no more than that. One that has to find out which key is which gets two hints. `fingers` has
+the keys whose letters are down, by their names in `depths`: `fingers.crouch` is `true` while the crouch key is.
+`held` is one of them, the newest one when a key was just pressed, and `nil` while none is down; even then a finger may rest
+on a key. A key that another mod holds down by script is in neither. If something is pressed and the reader can't tell which
+key it is, it puts that depth into `depths.other`, so the keys on the screen don't say that a depth is missing.
 
 A reader never presses keys. The game moves because the letter is down; the depth only says how far. So
 the keyboard has to keep typing while it reports depth.

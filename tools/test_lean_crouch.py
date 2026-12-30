@@ -7,11 +7,16 @@ from pretend_game import CONFIG, CORE, CROUCH, LOW, READER, SCRIPTS, STAND, WALK
 
 F, X = SCRIPTS[CORE], SCRIPTS[READER]
 MUTANTS = {
-    "always a full lean": (F, "tilt.base * (s.lean_least + (1 - s.lean_least) * ramp(d, START, s.full))", "tilt.base"),
+    "always a full lean": (F, "max(by_head(part), s.lean_least + (1 - s.lean_least) * ramp(d, START, s.full))", "1"),
+    "off for good in the menu": (F, "local function on_menu()\n    toggle_back()\n", "local function on_menu()\n"),
+    "a press in a pause counts": (F, "    if not_for_player() then return end\n    if action == key_bindings.kCROUCH then", "    if action == key_bindings.kCROUCH then"),
+    "a pause is none": (F, "return riding or device():is_paused()", "return riding"),
+    "the car's keys are the player's": (F, "return riding or device():is_paused()", "return device():is_paused()"),
+    "leans on in the car": (F, "    elseif not was_riding then\n        let_go(actor)\n", ""),
     "a lean ends as a light one": (F, "local d = deepest(tilt, depths[part], now)", "local d = depths[part]"),
     "the lean stays changed": (F, "and not has(state, LOOKOUT) then straighten(actor) end", "and false then straighten(actor) end"),
     "a toggled lean goes full": (F, "if tilt.frame ~= frame and not has(state, LOOKOUT) then", "if tilt.frame ~= frame then"),
-    "another mod's lean lost": (F, "tilt.base = tilt.base or actor:get_actor_lookout_coef()", "tilt.base = 1"),
+    "another mod's lean lost": (F, "tilt.base = actor:get_actor_lookout_coef()", "tilt.base = 1"),
     "a hidden key seems to be up": (X, "d > 0 and d or -moved(OTHER_WAY[c])", "d"),
     "a hidden key counts as up": (F, "if d < 0 then d = is_down(part) and min(last[part], -d) or 0 end", ""),
     "always the game's crouch": (F, "local rise = (1 - r) * duck.stand + r * s.crouch_full", "local rise = 0"),
@@ -20,7 +25,7 @@ MUTANTS = {
     "low crouch by toggle lifted": (F, "(walk.own == frame or get_console_cmd(1, \"g_walk_toggle\"))", "walk.own == frame"),
     "tired is no low crouch": (F, "has(state, WALK) and (walk.own == frame or get_console_cmd(1, \"g_walk_toggle\"))", "has(state, WALK)"),
     "the toggle stays off": (F, "    toggle_back()\n    restore_speed(actor)\n    if walk.frame", "    restore_speed(actor)\n    if walk.frame"),
-    "a script lets go for the finger": (F, " or (key_state and key_state(dik) == 1) then return end", " then return end"),
+    "a script lets go for the finger": (F, "    if key_state and key_state(dik) == 1 then return end\n    local toggle", "    local toggle"),
     "off for good in death": (F, "    RegisterScriptCallback(\"actor_on_before_death\", guarded(toggle_back))       -- there are no updates after it\n", ""),
     "goes on after death": (F, "not (s and db.actor and db.actor:alive())", "not s"),
     "off for good on leaving": (F, "    s = nil\n    toggle_back()\n", "    s = nil\n"),
@@ -30,7 +35,7 @@ MUTANTS = {
     "the key seems held": (F, "    later(level.release_action, dik)\nend\n\n-- An animation", "end\n\n-- An animation"),
     "heard twice": (F, "    later(toggle_back, dik)\n", ""),
     "down again on letting go": (F, "    toggle_off()\n    later(level.press_action, dik)\n", "    later(level.press_action, dik)\n"),
-    "said to those who know": (F, "if not has(level.actor_moving_state(), CROUCH) or not get_console_cmd(1, \"g_crouch_toggle\") then return end", ""),
+    "said to those who know": (F, "if not (followed and toggle and has(level.actor_moving_state(), CROUCH)) then return end", "if not followed then return end"),
     "a script's press is the finger's": (F, "return not key_state or key_state(dik) == 1", "return true"),
     "stuck in a script's crouch": (F, "        step_out(dik)\n", ""),
     "the depth ends the crouch": (F, "        if get_console_cmd(1, \"g_crouch_toggle\") then later(level.press_action, dik) end\n", ""),
@@ -157,6 +162,45 @@ def the_players_setting():
         check("in death", g.w.toggle.g_crouch_toggle is value)
         g.run(300).key("Ctrl", 0).run(300).key("Ctrl", 1).run(300)
         check("and after it", g.w.toggle.g_crouch_toggle is value)
+
+
+def in_a_pause():
+    """The game's menu can save the toggle, so it finds the player's own there. And what a finger does meanwhile counts in the end."""
+    for stop, go in (("W.paused = true", "W.paused = false"), ("W.main_menu = 'opens'", "W.main_menu = nil")):
+        for toggle in TOGGLES:
+            own = "true" in toggle
+            for late in (False, True):                          # is another key held as well, which is heard of after the menu has opened?
+                g = Game(setup=toggle).key("Ctrl", 1).key("W", 0.5 if late else 0).run(500).do(stop).run(300)
+                check("%s, %s" % (stop, toggle), g.w.toggle.g_crouch_toggle is own)
+                at_height("still held", g.do(go).run(400), CROUCH)
+                g.do(stop).run(300).key("Ctrl", 0).run(300).do(go).run(400)
+                at_height("let go of in it: stands", g, STAND)
+                check("and isn't crouched", not g.has("CROUCH") and g.w.toggle.g_crouch_toggle is own)
+                at_height("as before", g.key("Ctrl", 0.5).run(400), crouch_eyes(0.5))
+                at_height("stands", g.key("Ctrl", 0).run(300), STAND)
+            g = Game(setup=toggle).key("Ctrl", 1, 1).do(stop).run(300)
+            check("pressed at the very moment", g.w.toggle.g_crouch_toggle is own)
+            g = Game(setup=toggle).key("Ctrl", 1).run(300).key("Ctrl", 0).run(300).do(stop).run(300).key("Ctrl", 1).run(300)
+            check("pressed in it", g.w.toggle.g_crouch_toggle is own)
+            at_height("counts when the game goes on", g.do(go).run(400), CROUCH)
+    g = Game().key("Q", 0.3).run(400).do("W.paused = true").run(300).key("Q", 1).run(300).do("W.paused = false").run(300)
+    near("a lean goes on", g.tilt, -45)
+    check("the game's lean in the end", g.key("Q", 0).run(300).w.look == 1, g.w.look)
+
+
+def in_a_car():
+    """There, or at a mounted gun, the player's state stands still and the keys are for that. The mod keeps its hands off all of it."""
+    for toggle in TOGGLES:
+        g = Game(setup=toggle).key("Q", 0.3).key("Ctrl", 0.5).run(400).do("W.vehicle = true").run(100)
+        check("the game's lean, although the state still says so", g.has("LEAN") and g.w.look == 1, g.w.look)
+        g.key("Q", 0).key("Ctrl", 0).run(300).do("W.car = '' W.seen = {} W.after_update = function() W.seen[W.toggle.g_crouch_toggle] = true end")
+        g.key("Ctrl", 1).key("E", 1).key("W", 0.3).run(400).key("Ctrl", 0).key("E", 0).key("W", 0).run(300)
+        heard = sorted(g.w.car.split())
+        check("the car hears each key once", heard == sorted("+kCROUCH -kCROUCH +kR_LOOKOUT -kR_LOOKOUT +kFWD -kFWD".split()), heard)
+        check("nothing else has changed", g.w.look == 1 and g.accel == WALK and list(g.w.seen.keys()) == ["true" in toggle], g.w.look, g.accel, list(g.w.seen.keys()))
+        g.do("W.vehicle = false").run(400)
+        at_height("stands after getting out", g, STAND)
+        at_height("and the key works", g.key("Ctrl", 0.5).run(400), crouch_eyes(0.5))
 
 
 # Three kinds of mods that watch the crouch key, the way they do it
@@ -372,7 +416,7 @@ def an_error_stays_here():
 
 
 TESTS = [lean_follows, letting_go_of_a_lean, toggled_lean, from_side_to_side, two_keys_on_one_axis, another_mods_lean, crouch_follows, one_movement,
-         the_players_setting, other_mods_hear_it, an_error_of_another_mod, a_tap_within_a_frame, a_script_crouches, a_script_lets_go, no_dip_on_the_way_down, the_games_own_crouch, the_depth_goes_away,
+         the_players_setting, in_a_pause, in_a_car, other_mods_hear_it, an_error_of_another_mod, a_tap_within_a_frame, a_script_crouches, a_script_lets_go, no_dip_on_the_way_down, the_games_own_crouch, the_depth_goes_away,
          low_ceiling, no_room_to_stand, low_crouch, tired_crouch, crouch_from_a_jump, other_heights, options_change, without_the_config,
          beside_other_mods, an_error_stays_here]
 

@@ -18,8 +18,8 @@ from lua_jit import L  # noqa: E402
 
 ROOT = os.path.dirname(HERE)
 GAMEDATA = os.path.join(ROOT, "gamedata")
-SCRIPTS = {name: "scripts/%s.script" % name for name in ("hall_keys", "hall_keys_display", "hall_keys_mcm", "hall_keys_xinput_mcm")}
-CORE, DISPLAY, OPTIONS, READER = SCRIPTS        # their names in the game; SCRIPTS has their files
+SCRIPTS = {name: "scripts/%s.script" % name for name in ("hall_keys", "hall_keys_display", "hall_keys_mcm", "hall_keys_stealth", "hall_keys_xinput_mcm")}
+CORE, DISPLAY, OPTIONS, STEALTH, READER = SCRIPTS        # their names in the game; SCRIPTS has their files
 CONFIG = "configs/mod_system_hall_keys.ltx"
 PICTURES = "textures/ui/hall_keys"
 TEXTS = {lang: "configs/text/%s/st_hall_keys.xml" % lang for lang in ("eng", "rus")}
@@ -87,8 +87,8 @@ class Game:
         return self
 
     def run(self, ms):
-        end = self.w.now + ms
-        while self.w.now < end:
+        end = self.w.clock + ms
+        while self.w.clock < end:
             self.w.frame()
         if self.w.fatal:
             raise Failed("the game would have crashed: " + self.w.fatal)

@@ -36,6 +36,10 @@ def jump(g, depth=1, up=40, down=60, held=300, **letter):
     return top(g, n)
 
 
+# the ways the game stops, and how it goes on: a pause, in which the scripts still hear of the keys, and its menu, in which they don't
+STOPS = (("W.paused = true", "W.paused = false"), ("W.main_menu = 'opens'", "W.main_menu = nil"))
+
+
 def the_games_own(setup=""):
     g = Game(mod=False, setup=setup)
     n = len(g.w.trace)
@@ -376,6 +380,47 @@ def what_it_does(g, before=0):
     return "wind-up"
 
 
+def a_pause():
+    """The game's clock stands still in a pause, and in its menu. What the key does there is no jump, however fast it looks."""
+    for stop, go in STOPS:
+        for up in (20, 400):
+            g = game()
+            space(g, 1).run(400)
+            n = len(g.w.trace)
+            space(g.do(stop).run(300), 0, up).run(2000).do(go).run(1500)
+            check("%s, let go of in %d ms" % (stop, up), top(g, n) == 0, top(g, n))
+            at_height("stands", g, STAND)
+            check("and nothing is left of it", g.w.jump_speed == 6.85, g.w.jump_speed)
+            space(g.do(stop).run(300), 1).run(400)
+            space(g, 0, up).run(400).do(go).run(1500)
+            check("a whole press in it", top(g, n) == 0, top(g, n))
+            space(g.do(stop).run(300), 1).run(400).do(go).run(400)
+            space(g, 0, 700).run(1500)
+            check("a press that begins in it", top(g, n) == 0, top(g, n))
+            near("then a jump", jump(g), the_games_own(), 0.03)
+
+
+def in_a_car():
+    """There, or at a mounted gun, the keys aren't the player's. The jump key is a car's handbrake, for as long as it is held."""
+    for options in (ON, {}):
+        g = game(options=options)
+        jump(g)
+        n = len(g.w.trace)
+        space(g.do("W.vehicle = true").run(200), 1).run(900)
+        check("on", g.w.car == "+kJUMP ", g.w.car)
+        at_height("nothing winds up", g, STAND)
+        space(g, 0, 40).run(300)
+        check("off", g.w.car == "+kJUMP -kJUMP ", g.w.car)
+        check("no jump", top(g, n) == 0)
+        near("and one after getting out", jump(g.do("W.vehicle = false").run(300)), the_games_own(), 0.03)
+    g = game()
+    n = len(g.w.trace)
+    space(g, 1).run(400).do("W.vehicle = true").run(300)
+    space(g, 0, 40).run(500).do("W.vehicle = false").run(1000)
+    at_height("getting in ends the wind-up", g, STAND)
+    check("with no jump", top(g, n) == 0)
+
+
 def climbs_first():
     """Something to climb right ahead: the press belongs to the climb, whichever of the two mods hears of it first."""
     for name in ("demonized_ledge_grabbing", "z_ledges"):
@@ -481,9 +526,12 @@ def few_looks():
 TESTS = [winds_up, let_go_suddenly, the_jump_comes_at_once, slower_is_lower, lighter_is_lower, any_frame_rate, a_quick_tap,
          the_letter_stays_down, without_depth, the_depth_goes_away, in_the_air, right_after_landing, as_always, ends_early, too_tired,
          other_mods_speed, what_others_hear, a_script_jumps, a_low_ceiling, options_change, an_error_stays_here,
-         climbs_first, ledges_from_a_jump, nothing_to_climb, without_ledge_grabbing, few_looks]
+         a_pause, in_a_car, climbs_first, ledges_from_a_jump, nothing_to_climb, without_ledge_grabbing, few_looks]
 
 MUTANTS = {
+    "a pause is none": (F, "return riding or device():is_paused()", "return riding"),
+    "the car's keys are the player's": (F, "return riding or device():is_paused()", "return device():is_paused()"),
+    "a pause leaves it wound up": (F, "if not_for_player() then return wind_down() end", "if not_for_player() then return end"),
     "stops short of the reach": (F, "local d = far * i / steps", "local d = far * (i - 1) / steps"),
     "jumps on the way down": (F, "        leap.fresh = false\n        if GetEvent(\"actor_climbing\") then return wind_down() end       -- the press was for a climb: all is as always\n        later(level.release_action, dik)\n", ""),
     "the eyes stay up": (F, "leap.dip = s.jump_dip * ramp(d, START, s.full)", "leap.dip = 0"),

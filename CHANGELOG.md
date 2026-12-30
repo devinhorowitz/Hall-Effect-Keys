@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.0 — in development
+
+Not tried in the game yet.
+
+- **The slower, the quieter.** Until now a light press was as quiet as the walk key, however light it was. Now your
+  steps are heard less far the slower you go, by stalkers and mutants, down to a crawl that hardly anyone notices. This
+  takes the Modded Exes from 2026.12.19 on; with older ones only a slow crawl is silent. Extended MovementSFX, which GAMMA
+  has, plays your steps softer in your own ears, and Stealth Overhaul Reworked has you heard less far.
+- **Any other mod** can take that in with one line. [docs/OTHER-MODS.md](docs/OTHER-MODS.md) has it, and says what this mod
+  touches and when.
+- **A slower crawl.** Crouching has a slider of its own for the lightest press, at 15 %. It was 30, together with aiming.
+- **Made for [Head Look](https://github.com/devinhorowitz/Head-Look)**, which leans you when you tilt your head: lean with
+  the head, the key or both. Before, a lean by the head could give E the depth of the space bar.
+- **The mod finds your keys' controls more surely**, on any layout, and no longer looks for them again after you change
+  an option.
+- Fixed: a wind-up that you let go of in a pause or in the game's menu became a jump when you came back.
+- Fixed: while you held the crouch key, the game's menu found your crouch toggle turned off and could save it like that.
+- Fixed: the wind-up jump let go of a car's handbrake. In cars and at mounted guns the mod now leaves the keys alone.
+- Fixed: light steps were loud for more than a second after a crouch with a key that sends no depth.
+- Fixed: a crouch key pressed in the game's menu could make a low crouch.
+
 ## 0.2.0 — 2026-12-24
 
 Tried in GAMMA on a Keychron Q6 HE.

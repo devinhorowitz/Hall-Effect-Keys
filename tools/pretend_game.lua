@@ -12,7 +12,8 @@ local function has(m, f) return band(m, f) ~= 0 end
 local function without(m, f) return band(m, bnot(f)) end
 
 W = {
-    now = 5000, dt = 17, started = false,
+    now = 5000, clock = 0, dt = 17, started = false,        -- now: the game's time, which stands still in a pause; clock: the player's
+    paused = false, main_menu = nil, vehicle = false, car = "",     -- car: what the car hears of the keys
     toggle = { g_crouch_toggle = true, g_sprint_toggle = true, g_walk_toggle = false, g_lookout_toggle = false },
     wish = 0, real = 0,                                     -- mstate_wishful, mstate_real
     walk_accel = 11.5, run = 2.41, run_back = 1.33, walk_back = 0.61, crouch = 0.45, climb = 0.5, sprint = 2.08, sprint_strafe = 0.8,
@@ -163,7 +164,16 @@ local function send(name, ...)
 end
 W.send = send
 
+local function scripts()
+    if not W.started then
+        W.started = true
+        send("actor_on_first_update")
+    end
+    if not W.dead then send("actor_on_update") end
+end
+
 local function update()                                     -- shedule_Update
+    if W.vehicle then return scripts() end                  -- in a car or at a mounted gun nothing moves the player, and their state stays
     check_controls(W.wish)
     W.tilt = (has(W.real, LLOOK) and -45 or has(W.real, RLOOK) and 45 or 0) * W.look
     W.lean = W.lean + (W.tilt - W.lean) * math.min(1, 0.008 * W.dt)
@@ -176,11 +186,7 @@ local function update()                                     -- shedule_Update
     if not W.toggle.g_walk_toggle then W.wish = without(W.wish, ACCEL) end
     if not W.toggle.g_sprint_toggle then W.wish = without(W.wish, SPRINT) end
     if not W.toggle.g_lookout_toggle then W.wish = without(W.wish, LOOK) end
-    if not W.started then
-        W.started = true
-        send("actor_on_first_update")
-    end
-    if not W.dead then send("actor_on_update") end
+    scripts()
     -- the camera goes to the height of the box in use, a little every frame
     W.eye_goal = tonumber(W.ini.camera_height_factor) * (W.aabb.high - W.aabb.low - 0.05)
     W.eyes = W.eyes and W.eyes + (W.eye_goal - W.eyes) * 0.004 * W.dt or W.eye_goal
@@ -219,10 +225,24 @@ local function allowed(name, dik)
     return flags.ret_value and not W.input_off
 end
 
+-- The scripts hear of every key first. true if the player doesn't: a window has the keys, the game is paused, or
+-- they go to the car.
+function W.stopped() return W.paused or W.main_menu == "open" end
+local function not_for_player(what, dik)
+    if W.menu or W.stopped() then return true end
+    if W.vehicle and dik_to_bind(dik) ~= key_bindings.kUSE then
+        for name, id in pairs(key_bindings) do
+            if id == dik_to_bind(dik) and what ~= "" then W.car = W.car .. what .. name .. " " end
+        end
+        return true
+    end
+    return false
+end
+
 local function press(dik)
     if not allowed("on_before_key_press", dik) then return end
     send("on_key_press", dik)
-    if W.menu then return end
+    if not_for_player("+", dik) then return end
     local a = dik_to_bind(dik)
     if a == key_bindings.kJUMP then W.wish = bor(W.wish, JUMP)
     elseif a == key_bindings.kSPRINT_TOGGLE and W.toggle.g_sprint_toggle then
@@ -242,12 +262,12 @@ local TOGGLE = { kCROUCH = "g_crouch_toggle", kACCEL = "g_walk_toggle", kSPRINT_
 local function release(dik)
     if not allowed("on_before_key_release", dik) then return end
     send("on_key_release", dik)
-    if not W.menu and dik_to_bind(dik) == key_bindings.kJUMP then W.wish = without(W.wish, JUMP) end
+    if not not_for_player("-", dik) and dik_to_bind(dik) == key_bindings.kJUMP then W.wish = without(W.wish, JUMP) end
 end
 local function hold(dik)
     if not allowed("on_before_key_hold", dik) then return end
     send("on_key_hold", dik)
-    if W.menu then return end
+    if not_for_player("", dik) then return end
     for name, bits in pairs(HOLD) do
         if key_bindings[name] == dik_to_bind(dik) and not (TOGGLE[name] and W.toggle[TOGGLE[name]]) then W.wish = bor(W.wish, bits) end
     end
@@ -260,6 +280,12 @@ function W.move_key(name, depth, ms, point, off)
     local k = W.keys[name] or { at = 0, letter = false }
     k.goal, k.rate, k.point, k.off = depth, math.abs(depth - k.at) / math.max(1, ms), point, off
     W.keys[name] = k
+end
+
+-- The player switches to another window: the game forgets which keys are down and tells nobody. One that is still
+-- down when they come back has to be pressed anew.
+function W.lose_focus()
+    for _, k in pairs(W.keys) do k.lost, k.letter = k.letter or k.lost, false end
 end
 
 -- which control each key is on, as set in the keyboard's software
@@ -291,7 +317,8 @@ local function input()                                      -- CInput: what has 
     for name, k in pairs(W.keys) do
         local step = k.rate * W.dt
         k.at = math.abs(k.goal - k.at) <= step and k.goal or k.at + (k.goal > k.at and step or -step)
-        local letter = k.at >= (k.letter and k.off or k.point)
+        if k.at < k.off then k.lost = nil end
+        local letter = not k.lost and k.at >= (k.letter and k.off or k.point)
         if letter ~= k.letter then changed[#changed + 1] = KEYS[name] end
         k.letter = letter
         if letter then
@@ -305,14 +332,26 @@ local function input()                                      -- CInput: what has 
     W.pad_log = W.pad_log or {}
     table.insert(W.pad_log, controller())
     if #W.pad_log > 4 then table.remove(W.pad_log, 1) end
+    if W.main_menu == "open" then return end                -- the menu has the keys
     for _, dik in ipairs(changed) do (W.letters[dik] and press or release)(dik) end
+    -- Esc opens the game's menu at once, and its scripts say so. The keys that are down are still heard of in this
+    -- frame. Then the menu takes over, and the level hears that all of them were let go of, though none was.
+    if W.main_menu == "opens" then
+        W.main_menu = "open"
+        send("main_menu_on_init")
+        for _, dik in ipairs(down) do hold(dik) end
+        for _, dik in ipairs(down) do release(dik) end
+        return
+    end
     for _, dik in ipairs(down) do hold(dik) end
 end
 
 function W.frame()
-    W.now = W.now + W.dt
+    W.clock = W.clock + W.dt
+    if not W.stopped() then W.now = W.now + W.dt end
     axr_main.weapon_is_zoomed = W.zoom
     input()
+    if W.stopped() then return end
     update()
     if W.after_update then W.after_update() end
     W.trace[#W.trace + 1] = { t = W.now, speed = W.speed, real = W.real, box = W.box, eyes = W.eyes, eye_goal = W.eye_goal, tilt = W.tilt,
@@ -343,6 +382,23 @@ function printf(fmt, ...)
     local args, i = { ... }, 0
     W.log[#W.log + 1] = (fmt:gsub("%%s", function() i = i + 1 return tostring(args[i]) end))
 end
+-- how far creatures hear a kind of sound: at least and at most, in meters, for all that start (CSoundRender_Core::ai_range)
+snd_type = { monster_step = 536903680 }
+W.ranges = {}
+function set_sound_ai_range(kind, least, most)
+    W.ranges[kind] = (least > 0 or most > 0) and { least, most } or nil
+end
+function clear_sound_ai_ranges() W.ranges = {} end
+-- one of the player's own steps, power being how loud it is: how far it carries
+function W.step(power)
+    local flags, range, meters = { ret_value = true }, nil, 30
+    send("actor_on_footstep", "materials\\earth", power, true, flags)
+    range = W.ranges[snd_type.monster_step] or { 0, 0 }
+    if range[1] > 0 then meters = math.max(meters, range[1]) end
+    if range[2] > 0 then meters = math.min(meters, range[2]) end
+    return flags.ret_value and meters or 0
+end
+
 function RegisterScriptCallback(name, f)
     callbacks[name] = callbacks[name] or {}
     table.insert(callbacks[name], f)
@@ -435,7 +491,7 @@ function system_ini()
 end
 function device()                                           -- the camera: it tilts by a quarter of the lean (cam_Update)
     local tilt, up = math.rad(W.lean / 4), W.pitch
-    return { cam_pos = vec(W.x, 10 + W.y + (W.eyes or 0), W.z), cam_dir = vec(0, math.sin(up), math.cos(up)),
+    return { is_paused = W.stopped, cam_pos = vec(W.x, 10 + W.y + (W.eyes or 0), W.z), cam_dir = vec(0, math.sin(up), math.cos(up)),
         cam_right = vec(math.cos(tilt), math.sin(tilt) * math.cos(up), -math.sin(tilt) * math.sin(up)), width = W.width, height = W.height }
 end
 axr_main = { weapon_is_zoomed = false }
@@ -459,6 +515,7 @@ db = { actor = {
     get_actor_jump_speed = function() return W.jump_speed end,
     set_actor_jump_speed = function(_, v) W.jump_speed = v end,
     set_actor_box_y_offset = function(_, n, offset) set_box(n, offset) end,
+    get_attached_vehicle = function() return W.vehicle and {} or nil end,
 } }
 
 ---------------------------------------------------------------- windows

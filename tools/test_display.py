@@ -149,6 +149,22 @@ def what_a_keyboard_leaves_out():
     check("a new start with new options", above(g) == "", above(g))
 
 
+def controls_still_to_be_found():
+    """Until the mod knows which key is on which control, it can't say which of them lacks something."""
+    # two at once, on controls that nobody has yet: the depths are there, just not whose they are
+    g = game(setup="W.where.W = 'rt' W.where.Ctrl = 'rs_down'").key("W", 1).key("Ctrl", 1).run(1500)
+    check("they have a depth", above(g) == "", above(g))
+    # on the control that is usually another key's
+    g = game(setup="W.where.Q, W.where.D, W.where.Space = 'rs_up', 'rs_left', 'rs_down'").key("W", 1).key("Space", 0.3).run(300)
+    g.key("D", 1).key("Q", 1).run(300).key("Q", 0).run(1500)
+    check("it isn't the other key's letter that is missing", above(g) == "", above(g))
+    g = game({"main/jump_on": False}, "W.where.Q = nil W.where.Space = 'rs_left' W.where.W = nil").key("W", 1).key("Space", 1).run(1500)
+    check("the jump key's, which isn't on the screen", above(g) == "", above(g))
+    g = game({"main/jump_on": False}, "W.where.Space = 'rs_up' W.where.W = nil").key("Space", 1).run(300).key("W", 1).run(1500)
+    check("the jump key may hide it", above(g) == "", above(g))
+    check("until it is up", above(g.key("Space", 0).run(1500)) == strings()["st_hall_keys_no_depth"] % "W", above(g))
+
+
 def the_values_too():
     """With the values on, they have the line above the keys; without the keys they are where the game puts messages."""
     g = game({"main/show": True}).key("W", 0.3).run(800)
@@ -292,7 +308,7 @@ def the_pictures():
         check("%s looks right" % name, (middle, corner) == {"key": (255, 0), "key_edge": (0, 0), "wide": (255, 0), "wide_edge": (0, 0), "white": (255, 255)}[name[:-4]], middle, corner)
 
 
-TESTS = [there_at_once, follows_the_keys, in_the_same_frame, depth_and_letter, marks, what_a_keyboard_leaves_out, the_values_too, the_jump_key, the_real_speed, on_every_screen, what_the_keys_are_called,
+TESTS = [there_at_once, follows_the_keys, in_the_same_frame, depth_and_letter, marks, what_a_keyboard_leaves_out, controls_still_to_be_found, the_values_too, the_jump_key, the_real_speed, on_every_screen, what_the_keys_are_called,
          not_in_front_of_menus, gone_in_time, changes_at_once, an_error_stays_here, little_work, the_pictures]
 
 MUTANTS = {
@@ -308,10 +324,13 @@ MUTANTS = {
     "hints too short to read": (V, "LACKS_MS, READ_MS = 600, 3000", "LACKS_MS, READ_MS = 600, 1"),
     "a resting finger has no depth": (V, "k.had = on and (k.had or depths[part] > 0)", "k.had = depths[part] > 0"),
     "it had one once": (V, "k.had = on and (k.had or depths[part] > 0)", "k.had = k.had or depths[part] > 0"),
-    "a hidden key has none": (V, "not (k.had or any)", "not k.had"),
+    "a hidden key has none": (V, "not (k.had or deep)", "not k.had"),
+    "a depth that isn't told apart is none": (V, "time_global(), depths.other > 0, false", "time_global(), false, false"),
+    "only what is on the screen counts": (V, "    for part in pairs(KEYS) do\n        deep", "    for part in pairs(keys) do\n        deep"),
+    "it is the other key's letter": (V, "s.full and not typed and", "s.full and not on and"),
     "the wrong key is named": (V, "if on and sent ~= 0 and not", "if on and not"),
-    "a light press without its letter": (V, "depths[part] >= s.full and not on", "depths[part] > 0 and not on"),
-    "what the game doesn't take is missing": (V, " and not on and sent ~= 1 then", " and not on then"),
+    "a light press without its letter": (V, "depths[part] >= s.full and not typed", "depths[part] > 0 and not typed"),
+    "what the game doesn't take is missing": (V, " and not typed and sent ~= 1 then", " and not typed then"),
     "needs key_state": (V, "key_state and key_state(k.dik)", "key_state(k.dik)"),
     "an old hint in a new window": (V, "    lack.at = -1e9\n", ""),
     "no keyboard, not a word": (V, "not found and game.translate_string(\"st_hall_keys_none\") or ", ""),

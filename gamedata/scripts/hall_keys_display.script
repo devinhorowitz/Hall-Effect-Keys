@@ -133,16 +133,20 @@ end
 
 -- A keyboard has to send both, a key's letter and how far it is down. This finds a key that has shown only
 -- one of them for a while. Of two keys on one stick only the deeper has a depth, so while any key has one,
--- none is said to lack it. And the game doesn't take every letter: what counts is what the keyboard sends.
+-- none is said to lack it. Nor is one said to lack its letter while another is down: until the mod has found out
+-- which key is on which control, the depth may be that one's. And the game doesn't take every letter: what counts
+-- is what the keyboard sends.
 local function look_for_lacks(depths, down, frame, s)
-    local now, any = time_global(), false
-    for part in pairs(keys) do any = any or depths[part] > 0 end
+    local now, deep, typed = time_global(), depths.other > 0, false
+    for part in pairs(KEYS) do
+        deep, typed = deep or depths[part] > 0, typed or down[part] == frame
+    end
     for part, k in pairs(keys) do
         local on, sent, what = down[part] == frame, key_state and key_state(k.dik), nil
         k.had = on and (k.had or depths[part] > 0)
-        if on and sent ~= 0 and not (k.had or any) then
+        if on and sent ~= 0 and not (k.had or deep) then
             what = "st_hall_keys_no_depth"
-        elseif depths[part] >= s.full and not on and sent ~= 1 then
+        elseif depths[part] >= s.full and not typed and sent ~= 1 then
             what = "st_hall_keys_no_letter"
         end
         if what ~= k.lacks then k.lacks, k.since = what, now end
