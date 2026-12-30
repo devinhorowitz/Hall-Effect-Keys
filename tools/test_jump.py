@@ -1,5 +1,8 @@
 """The wind-up jump: the jump key lowers the eyes on its way down, and letting go of it fast is the jump."""
+import itertools
+import math
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -37,7 +40,7 @@ def jump(g, depth=1, up=40, down=60, held=300, **letter):
 
 
 # the ways the game stops, and how it goes on: a pause, in which the scripts still hear of the keys, and its menu, in which they don't
-STOPS = (("W.paused = true", "W.paused = false"), ("W.main_menu = 'opens'", "W.main_menu = nil"))
+STOPS = (("W.paused = true", "W.paused = false"), ("W.main_menu = 'opens'", "W.main_menu = nil"), ("W.main_menu = 'opens' W.by_mouse = true", "W.main_menu = nil"))
 
 
 def the_games_own(setup=""):
@@ -110,8 +113,10 @@ def lighter_is_lower():
     near("half a press, over half the height", heights[-1], own * 0.7, 0.05)
     # the letter ends on the way, and half of the depth is only passed some frames later
     near("in short frames", jump(game("W.dt = 4"), 0.65, 40), heights[2], 0.1)
-    # its letter can come early as well, and a touch is no jump
-    check("a touch", jump(game(), 0.2, 10, point=0.12, off=0.04) == 0)
+    # its letter can come early as well, and a touch is no jump, once the key is known
+    g = game()
+    jump(g)
+    check("a touch", jump(g, 0.2, 10, point=0.12, off=0.04) == 0)
     check("a light press", 0 < jump(game(), 0.35, 14, point=0.12, off=0.04) < own * 0.55)
 
 
@@ -119,6 +124,27 @@ def any_frame_rate():
     for up in (60, 140, 200):
         heights = [jump(game("W.dt = %d" % dt), 1, up) for dt in (4, 7, 17, 28)]
         check("up in %d ms" % up, max(heights) < min(heights) * 1.15, heights)
+
+
+def every_look_counts():
+    """Letting go can end the letter at once, long before the key is up. From then on every frame has a look at the key,
+    and counts from the moment of the last one, wherever in the frame that was: so a sudden one is a full jump, and in the
+    air within two frames after the key has passed half of its way."""
+    own = the_games_own()
+    for dt in (17, 28):
+        for work in (0, 0.3, 0.6, 0.95):
+            g = game("W.dt, W.work = %d, %s" % (dt, work))
+            jump(g)
+            for up, late in itertools.product((25, 40), (0, 0.3, 0.6, 0.9)):        # late: so much of a frame passes before the finger moves
+                space(g, 1).run(400)
+                n = len(g.w.trace)
+                space(g, 0, up, off=0.9)
+                g.w["keys"].Space.at = 1 + late * dt / up
+                g.run(1300)
+                at = 1 + [f["y"] > 0 for f in g.frames(n)].index(True)
+                what = "up in %d ms, %s of a frame late, %d ms a frame, %s of it before the keys: " % (up, late, dt, work)
+                check(what + "in the air soon", at <= math.ceil(late + up / 2 / dt) + 2, at)
+                near(what + "as high as it gets", top(g, n), own, 0.03)
 
 
 def a_quick_tap():
@@ -263,7 +289,7 @@ def ends_early():
     # it comes in the very moment the key is let go of
     g = game(pressed)
     space(g, 1).run(400)
-    g.do("W.menu = true")
+    g.do("W.menu, W.work = true, 0.9")
     n = len(g.w.trace)
     space(g, 0, 10).run(800)
     check("a menu at the last moment", top(g, n) == 0 and g.w.presses == 1)
@@ -295,10 +321,10 @@ def what_others_hear():
                RegisterScriptCallback('on_key_release', function(dik) if dik == 57 then W.heard = (W.heard or '') .. 'r' end end)"""
     g = game(heard)
     jump(g)
-    check("a jump", g.w.heard == "prpr", g.w.heard)
+    check("a jump", re.fullmatch("(pr+){2}", g.w.heard), g.w.heard)
     space(g.do("W.heard = nil"), 1).run(400)
     space(g, 0, 700).run(900)
-    check("none", g.w.heard == "prr", g.w.heard)
+    check("none", re.fullmatch("pr+", g.w.heard), g.w.heard)
 
 
 def a_script_jumps():
@@ -398,6 +424,12 @@ def a_pause():
             space(g, 0, 700).run(1500)
             check("a press that begins in it", top(g, n) == 0, top(g, n))
             near("then a jump", jump(g), the_games_own(), 0.03)
+        # so short a stop that a finger still seems fast enough for a jump
+        g = game()
+        space(g, 1).run(400)
+        n = len(g.w.trace)
+        space(g.do(stop).run(17), 0, 20).run(51).do(go).run(1500)
+        check("%s, a short one" % stop, top(g, n) == 0, top(g, n))
 
 
 def in_a_car():
@@ -523,7 +555,7 @@ def few_looks():
     check("none while the option is off", g.w.rays == 0, g.w.rays)
 
 
-TESTS = [winds_up, let_go_suddenly, the_jump_comes_at_once, slower_is_lower, lighter_is_lower, any_frame_rate, a_quick_tap,
+TESTS = [winds_up, let_go_suddenly, the_jump_comes_at_once, slower_is_lower, lighter_is_lower, any_frame_rate, every_look_counts, a_quick_tap,
          the_letter_stays_down, without_depth, the_depth_goes_away, in_the_air, right_after_landing, as_always, ends_early, too_tired,
          other_mods_speed, what_others_hear, a_script_jumps, a_low_ceiling, options_change, an_error_stays_here,
          a_pause, in_a_car, climbs_first, ledges_from_a_jump, nothing_to_climb, without_ledge_grabbing, few_looks]
@@ -536,12 +568,15 @@ MUTANTS = {
     "jumps on the way down": (F, "        leap.fresh = false\n        if GetEvent(\"actor_climbing\") then return wind_down() end       -- the press was for a climb: all is as always\n        later(level.release_action, dik)\n", ""),
     "the eyes stay up": (F, "leap.dip = s.jump_dip * ramp(d, START, s.full)", "leap.dip = 0"),
     "the eyes stay down": (F, "(leap.dip > 0 or leap.low) then", "leap.dip > 0 then"),
-    "a slow finger jumps": (F, "d >= leap.top - s.jump_rate * (now - leap.at) / 1000 then", "d >= leap.top then"),
+    "a slow finger jumps": (F, "d >= leap.top - s.jump_rate * (moment - leap.at) / 1000 then", "d >= leap.top then"),
     "always as high": (F, "leap.mine = leap.speed * sqrt(height)", "leap.mine = leap.speed"),
     "speed isn't height": (F, "leap.speed * sqrt(height)", "leap.speed * height"),
     "how deep doesn't matter": (F, "ramp(rate, s.jump_rate, 3 * s.jump_rate) * ramp(leap.top, START, s.full)", "ramp(rate, s.jump_rate, 3 * s.jump_rate)"),
     "how fast doesn't matter": (F, "ramp(rate, s.jump_rate, 3 * s.jump_rate) * ramp(leap.top, START, s.full)", "ramp(leap.top, START, s.full)"),
-    "counts in frames": (F, "return leap.time + (now - leap.time) * (leap.last - depth) / (leap.last - d)", "return now"),
+    "counts in frames": (F, "return leap.time + (moment - leap.time) * (leap.last - depth) / (leap.last - d)", "return moment"),
+    "counts in the game's time": (F, "read_at, read_time, moment = frame, now, time_global_async()", "read_at, read_time, moment = frame, now, now"),
+    "a look every second frame": (F, "if read_at == frame and read_time == now then", "if read_at == frame then"),
+    "skips the frame after the letter": (F, "if not leap.dik or leap.letter and leap.frame == frame then", "if not leap.dik or leap.frame == frame then"),
     "a touch jumps": (F, " and leap.top >= LEAST_WIND then", " then"),
     "the game lets go too early": (F, "        if letting_go(dik) then flags.ret_value = false end", "        letting_go(dik)"),
     "lets go before it may jump": (F, "    if leap.going == dik then return true end                           -- it still waits for the game to allow it\n", ""),
@@ -549,7 +584,7 @@ MUTANTS = {
     "another mod's jump speed lost": (F, "if abs(actor:get_actor_jump_speed() - leap.mine) < 0.001 then", "if true then"),
     "the jump key stays down": (F, "        later(level.release_action, leap.going)\n", ""),
     "waits for good": (F, " or now >= leap.give_up) then", ") then"),
-    "waits for depth": (F, "    if not leap.seen and (not letter or now - leap.began > LATE_MS) then", "    if false then"),
+    "waits for depth": (F, "    if not leap.seen and (not letter or moment - leap.began > LATE_MS) then", "    if false then"),
     "late every time": (F, "        height, keys[leap.dik] = 1, nil ", "        height = 1 "),
     "a letter that ends is up": (F, "        if d == 0 and not letter then wind_down() end", "        if not letter then wind_down() end"),
     "only while the letter is there": (F, "    read(now, \"jump\")\n    wind(actor, now, false)\nend", "    wind_down()\nend"),

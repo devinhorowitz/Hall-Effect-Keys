@@ -13,6 +13,8 @@ local function without(m, f) return band(m, bnot(f)) end
 
 W = {
     now = 5000, clock = 0, dt = 17, started = false,        -- now: the game's time, which stands still in a pause; clock: the player's
+    work = 0.2,                                             -- so much of a frame has passed when the keys have their turn, after the player's update
+    keys_first = false,                                     -- they have it before that, as with mt_schedulerRT 1 in the Modded Exes
     paused = false, main_menu = nil, vehicle = false, car = "",     -- car: what the car hears of the keys
     toggle = { g_crouch_toggle = true, g_sprint_toggle = true, g_walk_toggle = false, g_lookout_toggle = false },
     wish = 0, real = 0,                                     -- mstate_wishful, mstate_real
@@ -25,7 +27,7 @@ W = {
     x = 3, z = 4, drift = 0, pitch = 0,                              -- where the player stands; how far they look up
     blocks = {},                                            -- what the level has besides ground and ceiling
     ini = {}, options = {}, log = {}, console = {}, trace = {}, screen = nil, input_off = false, menu = false, events = {},
-    keys = {}, letters = {}, pads = {}, lag = 0, analog = true, no_xinput = false, reads = 0,
+    keys = {}, letters = {}, pads = {}, pad_log = {}, lag = 0, analog = true, no_xinput = false, reads = 0,
 }
 
 ---------------------------------------------------------------- the player, as CActor moves them
@@ -227,7 +229,7 @@ end
 
 -- The scripts hear of every key first. true if the player doesn't: a window has the keys, the game is paused, or
 -- they go to the car.
-function W.stopped() return W.paused or W.main_menu == "open" end
+function W.stopped() return W.paused or W.main_menu == "open" or W.closing or false end
 local function not_for_player(what, dik)
     if W.menu or W.stopped() then return true end
     if W.vehicle and dik_to_bind(dik) ~= key_bindings.kUSE then
@@ -259,6 +261,8 @@ local HOLD = { kFWD = FWD, kBACK = BACK, kL_STRAFE = LEFT, kR_STRAFE = RIGHT, kC
     kSPRINT_TOGGLE = SPRINT, kL_LOOKOUT = LLOOK, kR_LOOKOUT = RLOOK }
 local TOGGLE = { kCROUCH = "g_crouch_toggle", kACCEL = "g_walk_toggle", kSPRINT_TOGGLE = "g_sprint_toggle",
     kL_LOOKOUT = "g_lookout_toggle", kR_LOOKOUT = "g_lookout_toggle" }
+local AGAIN = {}                                            -- pressed once more after the game's menu: CLevel::IR_OnActivate
+for name in pairs(HOLD) do AGAIN[key_bindings[name]] = name ~= "kSPRINT_TOGGLE" end
 local function release(dik)
     if not allowed("on_before_key_release", dik) then return end
     send("on_key_release", dik)
@@ -311,12 +315,20 @@ local function controller()
     return { lt = math.floor(d("lt") * 255), rt = math.floor(d("rt") * 255), lx = lx, ly = ly, rx = rx, ry = ry }
 end
 
+local function pass(ms)                                     -- the player's fingers don't wait for the game
+    W.clock = W.clock + ms
+    for _, k in pairs(W.keys) do
+        local step = k.rate * ms
+        k.at = math.abs(k.goal - k.at) <= step and k.goal or k.at + (k.goal > k.at and step or -step)
+    end
+    table.insert(W.pad_log, controller())
+    if #W.pad_log > 24 then table.remove(W.pad_log, 1) end
+end
+
 local function input()                                      -- CInput: what has changed, then every key that is down
     local down, changed = {}, {}
     W.letters = {}
     for name, k in pairs(W.keys) do
-        local step = k.rate * W.dt
-        k.at = math.abs(k.goal - k.at) <= step and k.goal or k.at + (k.goal > k.at and step or -step)
         if k.at < k.off then k.lost = nil end
         local letter = not k.lost and k.at >= (k.letter and k.off or k.point)
         if letter ~= k.letter then changed[#changed + 1] = KEYS[name] end
@@ -328,16 +340,20 @@ local function input()                                      -- CInput: what has 
     end
     table.sort(changed)
     table.sort(down)
-    -- lag > 0: the values come that many frames after the letters
-    W.pad_log = W.pad_log or {}
-    table.insert(W.pad_log, controller())
-    if #W.pad_log > 4 then table.remove(W.pad_log, 1) end
     if W.main_menu == "open" then return end                -- the menu has the keys
+    -- It has just closed. First the level hears of the keys that are down as if they were pressed now, while it is still
+    -- paused. By Esc they are heard of once more in this frame, as ever; by the mouse, which comes last, only in the next.
+    if W.in_menu then
+        W.in_menu, W.closing = nil, true
+        for _, dik in ipairs(down) do if AGAIN[dik_to_bind(dik)] then press(dik) end end
+        W.closing, changed = nil, {}
+        if W.by_mouse then return end
+    end
     for _, dik in ipairs(changed) do (W.letters[dik] and press or release)(dik) end
     -- Esc opens the game's menu at once, and its scripts say so. The keys that are down are still heard of in this
     -- frame. Then the menu takes over, and the level hears that all of them were let go of, though none was.
     if W.main_menu == "opens" then
-        W.main_menu = "open"
+        W.main_menu, W.in_menu = "open", true
         send("main_menu_on_init")
         for _, dik in ipairs(down) do hold(dik) end
         for _, dik in ipairs(down) do release(dik) end
@@ -346,12 +362,21 @@ local function input()                                      -- CInput: what has 
     for _, dik in ipairs(down) do hold(dik) end
 end
 
+-- In every frame of the engine the time goes on, then the player is updated, and the keys come last (IGame_Persistent,
+-- which updates the player, is before CInput in seqFrame). So the keys have the time of the update before them, not of
+-- the one after them. A frame here goes from one update to the next. A pause ends among the keys too: those that are down
+-- are heard of once more after its end, and only then there is an update.
+-- With keys_first the player is updated on another thread, after the keys and with their time.
 function W.frame()
-    W.clock = W.clock + W.dt
-    if not W.stopped() then W.now = W.now + W.dt end
+    local ends = W.clock + W.dt
     axr_main.weapon_is_zoomed = W.zoom
+    if W.keys_first and not W.halted then W.now = W.now + W.dt end
+    pass(W.dt * W.work)
     input()
-    if W.stopped() then return end
+    pass(W.dt * (1 - W.work))
+    W.clock, W.halted = ends, W.stopped()
+    if W.halted then return end
+    if not W.keys_first then W.now = W.now + W.dt end
     update()
     if W.after_update then W.after_update() end
     W.trace[#W.trace + 1] = { t = W.now, speed = W.speed, real = W.real, box = W.box, eyes = W.eyes, eye_goal = W.eye_goal, tilt = W.tilt,
@@ -368,7 +393,8 @@ package.loaded.ffi = {
             W.reads = W.reads + 1
             local pad = W.pads[i + 1]
             if not pad then return 1167 end
-            if pad == "keyboard" then pad = W.pad_log and W.pad_log[math.max(1, #W.pad_log - W.lag)] or controller() end
+            -- lag > 0: the values come that many frames after the letters
+            if pad == "keyboard" then pad = W.pad_log[math.max(1, #W.pad_log - 2 * W.lag)] or controller() end
             for k, v in pairs({ lt = 0, rt = 0, lx = 0, ly = 0, rx = 0, ry = 0 }) do st.pad[k] = pad[k] or v end
             return 0
         end }
@@ -377,6 +403,7 @@ package.loaded.ffi = {
 }
 
 function time_global() return W.now end
+function time_global_async() return math.floor(W.clock) end     -- the time at this very moment, on a clock of its own
 function bit_and(a, b) return band(a, b) end
 function printf(fmt, ...)
     local args, i = { ... }, 0

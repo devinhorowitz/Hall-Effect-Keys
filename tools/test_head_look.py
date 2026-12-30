@@ -187,13 +187,17 @@ def walking_and_running():
 
 
 def a_press_that_nobody_heard():
-    """It came while the game's menu was open. So the finger is there all at once, and the number is still Head Look's."""
-    for g in games():
-        if g.knows:
-            g.head(-20).run(500).do("W.main_menu = 'opens'").run(100).key("Q", 0.6).run(200).do("W.main_menu = nil").run(400)
-            near("%s: by the finger" % g.what, g.tilt, -by_finger(0.6))
-            near("by the head", g.key("Q", 0).run(400).tilt, -by_head(20))
-            g.rest()
+    """It came while the game's menu was open, or while the game took no keys, as in some scenes; or another mod keeps it to
+    itself. Then the finger is there all at once, and the number is still Head Look's."""
+    taken = "RegisterScriptCallback('on_before_key_press', function(dik, bind, off, flags) if W.taken then flags.ret_value = false end end) "
+    for stop, go in (("W.main_menu = 'opens'", "W.main_menu = nil"), ("W.main_menu = 'opens' W.by_mouse = true", "W.main_menu = nil"),
+                     ("W.input_off = true", "W.input_off = false"), ("W.taken = true", "W.taken = false")):
+        for g in games(setup=taken):
+            if g.knows:
+                g.head(-20).run(500).do(stop).run(100).key("Q", 0.6).run(200).do(go).run(400)
+                near("%s, %s: by the finger" % (stop, g.what), g.tilt, -by_finger(0.6))
+                near("by the head", g.key("Q", 0).run(400).tilt, -by_head(20))
+                g.rest()
 
 
 def a_key_without_a_depth():

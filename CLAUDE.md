@@ -29,6 +29,9 @@ gets:
 
 - When the game shows that the pretend game is wrong, fix the pretend game first, so that a test fails, then the mod.
   `tools/pretend_game.lua` follows the engine's source, https://github.com/themrdemonized/xray-monolith.
+- In every frame the engine updates the player first and then hands on the keys, both at the same `time_global()`. With
+  `mt_schedulerRT 1` it is the other way around. Whatever tells one frame from the next has to work both ways: `W.frame`
+  in the pretend game plays either.
 - A new rule in the scripts needs a test, and a broken copy in that test's `MUTANTS` that it catches.
 - An error of ours must never reach the game, and we never catch or cause one of another mod: callbacks go through
   `guarded`, and key presses for the game through `later`.

@@ -262,8 +262,9 @@ def crouching():
         g = Game(setup="W.%s = true" % where).key("W", 0.3).key("Ctrl", 1).run(3000).do("W.%s = false" % where).run(500)
         check("%s: nor with the key down for long before" % where, g.has("CROUCH") and all(f["box"] != 2 for f in g.frames()))
     # pressed while the game's menu is open, it is heard of only once it is down
-    g = Game(setup="W.toggle.g_crouch_toggle = false").key("W", 0.3).run(600).do("W.main_menu = 'opens'").run(100).key("Ctrl", 1).run(300).do("W.main_menu = nil").run(500)
-    check("the game's menu: nor with the key pressed in there", g.has("CROUCH") and all(f["box"] != 2 for f in g.frames()))
+    for mouse in ("false", "true"):
+        g = Game(setup="W.toggle.g_crouch_toggle, W.by_mouse = false, " + mouse).key("W", 0.3).run(600).do("W.main_menu = 'opens'").run(100).key("Ctrl", 1).run(300).do("W.main_menu = nil").run(500)
+        check("the game's menu: nor with the key pressed in there", g.has("CROUCH") and all(f["box"] != 2 for f in g.frames()))
 
 
 def crouched_by_a_script():

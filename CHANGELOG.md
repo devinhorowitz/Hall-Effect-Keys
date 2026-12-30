@@ -2,7 +2,8 @@
 
 ## 0.3.0 — in development
 
-Not tried in the game yet.
+Tried once in GAMMA, on a Keychron Q6 HE: crouching and the wind-up jump didn't follow their keys. That is fixed, but the
+fix has not been tried in the game yet.
 
 - **The slower, the quieter.** Until now a light press was as quiet as the walk key, however light it was. Now your
   steps are heard less far the slower you go, by stalkers and mutants, down to a crawl that hardly anyone notices. This
@@ -15,6 +16,7 @@ Not tried in the game yet.
   the head, the key or both. Before, a lean by the head could give E the depth of the space bar.
 - **The mod finds your keys' controls more surely**, on any layout, and no longer looks for them again after you change
   an option.
+- **The wind-up jump comes a little sooner** after you let go, and a sudden one is always a whole jump.
 - Fixed: a wind-up that you let go of in a pause or in the game's menu became a jump when you came back.
 - Fixed: while you held the crouch key, the game's menu found your crouch toggle turned off and could save it like that.
 - Fixed: the wind-up jump let go of a car's handbrake. In cars and at mounted guns the mod now leaves the keys alone.

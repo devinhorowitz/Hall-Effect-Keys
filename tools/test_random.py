@@ -114,7 +114,8 @@ class Player:
             self.where[r.choice(KEYS)] = None
         self.options = {"main/jump_on": r.random() < 0.6, "main/jump_dip": 25, "main/keys": r.random() < 0.7}
         setup = "stand = %r " % STAND + "".join("W.where.%s = %s " % (k, "'%s'" % c if c else "nil") for k, c in self.where.items())
-        setup += "W.dt, W.lag = %d, %d " % (r.choice((7, 17, 17, 33)), r.choice((0, 0, 1, 2)))
+        setup += "W.dt, W.lag, W.work = %d, %d, %s " % (r.choice((7, 17, 17, 33)), r.choice((0, 0, 1, 2)), r.choice((0, 0.1, 0.3, 0.6, 0.95)))
+        setup += "W.keys_first = %s " % r.choice(("false", "false", "false", "true"))
         for name, usual in (("crouch", 0.6), ("sprint", 0.6), ("walk", 0.1), ("lookout", 0.15)):
             setup += "W.toggle.g_%s_toggle = %s " % (name, "true" if r.random() < usual else "false")
         # a second key for something, or a walk key of the player's own
@@ -215,7 +216,7 @@ class Player:
         self.play_on()
         if self.r.random() < 0.3:
             self.option()
-        self.g.do("W.main_menu = nil")
+        self.g.do("W.main_menu, W.by_mouse = nil, %s" % self.r.choice(("true", "false")))
 
     def focus(self):
         self.level_head()
@@ -331,7 +332,7 @@ class Player:
     def keyboard_works(self):
         """Each key alone, so all of them are known; then the depth has to count for what is switched on."""
         g, w = self.g, self.w
-        o = {k: g.lua.eval("ui_mcm.get('hall_keys/main/%s')" % k) for k in ("walk_on", "lean_on", "crouch_on", "jump_on", "full", "walk_until", "walk_slowest", "lean_least", "crouch_full", "keys")}
+        o = {k: g.lua.eval("ui_mcm.get('hall_keys/main/%s')" % k) for k in ("walk_on", "lean_on", "crouch_on", "jump_on", "full", "walk_until", "walk_slowest", "lean_least", "crouch_full", "jump_ms", "keys")}
         self.pass_time(2100)                                # it may still have to be found
         for name in KEYS:
             g.key(name, 1, 30, self.point, self.off)
@@ -385,8 +386,11 @@ class Player:
             g.key("Space", 0, 30)
             n = len(w.trace)
             self.pass_time(1500)
-            top = max(f["y"] for f in g.frames(n))
-            like("it jumps", top, self.own("jump") ** 2 / 2 / 19.62)
+            top, own = max(f["y"] for f in g.frames(n)), self.own("jump") ** 2 / 2 / 19.62
+            # in full presses a second: up in 30 ms is this fast at least, for someone who looks once a frame
+            seen, rate = 0.4 / (0.4 * 30 + w.dt) * 1000, 1000 / o["jump_ms"]
+            if not own * (0.25 + 0.75 * min(1, (seen - rate) / (2 * rate))) * 0.97 <= top <= own * 1.03:
+                self.fail("then it jumps", top, own, o)
         if o["keys"]:
             if above(g) and not above(g).startswith("move ") and all(self.where.values()):
                 self.fail("a line above the keys", above(g))

@@ -42,14 +42,16 @@ What `poll` has to do:
   of the deeper. It then counts as it did before, but no deeper than that.
 - Return `true` if the keyboard is there, `false` if it isn't. After a `false` it is asked again two
   seconds later.
-- Be quick. It is called once per frame while one of the eight keys is down or the keys are on the screen, and
-  about once a second otherwise.
+- Be quick. It is called once per frame while one of the eight keys is down, once more while the keys are on the
+  screen, and about once a second otherwise.
 
-Most readers need no more than that. One that has to find out which key is which gets two hints. `fingers` has
-the keys whose letters are down, by their names in `depths`: `fingers.crouch` is `true` while the crouch key is.
-`held` is one of them, the newest one when a key was just pressed, and `nil` while none is down; even then a finger may rest
-on a key. A key that another mod holds down by script is in neither. If something is pressed and the reader can't tell which
-key it is, it puts that depth into `depths.other`, so the keys on the screen don't say that a depth is missing.
+Most readers need no more than that. One that has to find out which key is which gets two hints. `held` is a key
+whose letter is down, by its name in `depths`, and the newest one when a key was just pressed. It is `nil` while none is
+down; even then a finger may rest on a key. `fingers` has all the keys whose letters are down: `fingers.crouch` is `true`
+while the crouch key is. If `held` isn't one of them, the letters are not known for this very moment. A depth can be there
+before its letter then, so leave it for the next time to find out whose it is. A key that another mod holds down by script
+is in neither. If something is pressed and the reader can't tell which key it is, it puts that depth into `depths.other`,
+so the keys on the screen don't say that a depth is missing.
 
 A reader never presses keys. The game moves because the letter is down; the depth only says how far. So
 the keyboard has to keep typing while it reports depth.

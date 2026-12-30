@@ -70,7 +70,10 @@ MUTANTS = {
     "wild values believed": (C, "depths[part] = d == d and max(0, min(1, d)) or 0", "depths[part] = d"),
     "old values stay": (C, "    for i = 1, #PARTS do depths[PARTS[i]] = 0 end\n    depths.other = 0\n", "    depths.other = 0\n"),
     "never at rest": (C, "        read(now)\n    end\n    if (s.show", "    end\n    if (s.show"),
-    "read more than once a frame": (C, "if read_at == now then return end", ""),
+    "read more than once a frame": (C, "    if read_at == frame and read_time == now then return end\n", ""),
+    "the update takes the keys' turn": (C, "if read_at == frame and read_time == now then", "if read_time == now then"),
+    "looks for keys before their letters come": (C, "fingers[part] = held and is_down(part) or nil", "fingers[part] = is_down(part) or nil"),
+    "a long press is where it rests": (C, "    held = held or any\n", ""),
 }
 
 
@@ -353,6 +356,9 @@ def worn_controller_alone():
     near("the game's own lean", g.tilt, -45)
     g = Game(pads=({},)).run(300).do("W.pads[1] = { rx = 2500 }").key("W", 1).run(400)
     near("one that trembles", g.speed, RUN)
+    # where a control rests is learned while no key is down, not from a long press
+    g = Game(setup="W.where.W = nil", pads=({"lx": 2000},)).run(3000).do("W.pads[1].ly = 9830").key("W", 1).run(60000)
+    near("a worn one held for a minute", g.speed, slow(0.3), 0.03)
 
 
 def chosen_controller():
@@ -385,12 +391,27 @@ def corners():
     near("beside a gamepad", g.speed, RUN)
 
 
+def the_keys_turn():
+    """In every frame the player's update comes first and then the keys, both at the same game time; or the other way around.
+    A look from the update must not take the place of the one for the keys, or no key's control is ever found."""
+    for shown in ({}, {"main/keys": False}, {"main/keys": False, "main/show": True}):
+        for work, first in ((0, "false"), (0.2, "false"), (0.95, "false"), (0.2, "true")):
+            g = Game(setup=LAYOUT + "W.work, W.keys_first = %s, %s" % (work, first), options={"main/jump_on": True, **shown}).key("Ctrl", 0.3).run(400)
+            what = "%s, %s of the frame before the keys, keys first: %s" % (shown, work, first)
+            near("the first press of the crouch key, " + what, g.eyes, low(0.3), 0.006)
+            g.key("Ctrl", 0).run(400).key("Space", 1, 60, 0.5).run(400)
+            near("and of the jump key, " + what, g.eyes, STAND - 0.25, 0.006)
+
+
 def few_reads():
-    """Reading takes time: once a frame at most, and hardly ever while no key is down and none is on the screen."""
+    """Reading takes time: once a frame for the keys and once for the picture, and hardly ever while there is neither."""
     g = Game()
     n, f = g.w.reads, len(g.w.trace)
-    g.run(1000).key("W", 1).key("Q", 1).run(1000)
-    check("with the keys on the screen", 0 <= len(g.w.trace) - f - (g.w.reads - n) <= 5, g.w.reads - n)
+    g.run(1000)
+    check("with the keys on the screen", abs(len(g.w.trace) - f - (g.w.reads - n)) <= 5, g.w.reads - n)
+    n, f = g.w.reads, len(g.w.trace)
+    g.key("W", 1).key("Q", 1).run(1000)
+    check("and pressed", g.w.reads - n <= 2 * (len(g.w.trace) - f), g.w.reads - n)
     g = Game(options={"main/keys": False})
     n = g.w.reads
     g.run(5000)
@@ -401,7 +422,7 @@ def few_reads():
     g = Game(pads=({},))
     n, f = g.w.reads, len(g.w.trace)
     g.key("W", 1).run(5000)
-    check("looking for others, but hardly ever where none is: that takes long", g.w.reads - n <= (len(g.w.trace) - f) + 70, g.w.reads - n)
+    check("looking for others, but hardly ever where none is: that takes long", g.w.reads - n <= 2 * (len(g.w.trace) - f) + 70, g.w.reads - n)
     g = Game(pads=())
     n = g.w.reads
     g.key("W", 1).run(10000)
@@ -496,7 +517,7 @@ def the_real_library():
 
 TESTS = [a_slow_first_press, a_depth_without_a_key, every_control, other_controls, keys_on_other_controls, a_first_press_beside_another_key, lean_on_the_triggers, a_script_holds_a_key, a_guess_is_put_right,
          what_is_known_stays, new_settings_in_the_keyboard, any_keyboard, controls_that_are_not_the_keys, new_options, second_controller, worn_controller_alone, chosen_controller, unplugged, corners,
-         few_reads, no_library, the_guides_example, bad_readers, the_real_library]
+         the_keys_turn, few_reads, no_library, the_guides_example, bad_readers, the_real_library]
 
 if __name__ == "__main__":
     run(TESTS, MUTANTS)

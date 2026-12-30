@@ -166,7 +166,7 @@ def the_players_setting():
 
 def in_a_pause():
     """The game's menu can save the toggle, so it finds the player's own there. And what a finger does meanwhile counts in the end."""
-    for stop, go in (("W.paused = true", "W.paused = false"), ("W.main_menu = 'opens'", "W.main_menu = nil")):
+    for stop, go in (("W.paused = true", "W.paused = false"), ("W.main_menu = 'opens'", "W.main_menu = nil"), ("W.main_menu = 'opens' W.by_mouse = true", "W.main_menu = nil")):
         for toggle in TOGGLES:
             own = "true" in toggle
             for late in (False, True):                          # is another key held as well, which is heard of after the menu has opened?
