@@ -26,6 +26,7 @@ local WHITE, SHADOW = GetARGB(255, 255, 255, 255), GetARGB(200, 0, 0, 0)
 local floor, max, min = math.floor, math.max, math.min
 local panel, keys, speed, note  -- nil while nothing is shown
 local shown, said, noted, width, height
+local diks = {}                 -- part -> its key's code, for the jump key even if it isn't shown
 local lack = { at = -1e9 }      -- what a key lacks, and when it last did
 
 local function at(x, y) return vector2():set(x, y) end
@@ -93,6 +94,7 @@ local function build(s)
     local left, top = s.keys_x * (1024 - (3 + 2 * GAP) * across), s.keys_y * (768 - rows * side)
 
     panel, keys, shown, said, noted = CUIScriptWnd(), {}, true, nil, nil
+    for part, key in pairs(KEYS) do diks[part] = bind_to_dik(key[1]) end
     panel:SetAutoDelete(true)
     panel:SetWndPos(at(0, 0))
     panel:SetWndSize(at(1024, 768))
@@ -113,8 +115,7 @@ local function build(s)
                     if option == "walk_on" then mark(k, s.walk_until, across, side) end
                 end
                 k.edge = picture(kind .. "_edge", AT_REST, x, y, w * across, side)
-                k.dik = bind_to_dik(KEYS[part][1])
-                k.name = name_of(part, k.dik, w * side)
+                k.name = name_of(part, diks[part], w * side)
                 text(font_for(side, #k.name), x, y, w * across, side)(k.name)
                 keys[part] = k
             end
@@ -138,15 +139,15 @@ end
 -- is what the keyboard sends.
 local function look_for_lacks(depths, down, frame, s)
     local now, deep, typed = time_global(), depths.other > 0, false
-    for part in pairs(KEYS) do
-        deep, typed = deep or depths[part] > 0, typed or down[part] == frame
+    for part, dik in pairs(diks) do
+        deep, typed = deep or depths[part] > 0, typed or down[part] == frame or key_state and key_state(dik) == 1
     end
     for part, k in pairs(keys) do
-        local on, sent, what = down[part] == frame, key_state and key_state(k.dik), nil
+        local on, what = down[part] == frame, nil
         k.had = on and (k.had or depths[part] > 0)
-        if on and sent ~= 0 and not (k.had or deep) then
+        if on and not (k.had or deep or key_state and key_state(diks[part]) == 0) then
             what = "st_hall_keys_no_depth"
-        elseif depths[part] >= s.full and not typed and sent ~= 1 then
+        elseif depths[part] >= s.full and not typed then
             what = "st_hall_keys_no_letter"
         end
         if what ~= k.lacks then k.lacks, k.since = what, now end
@@ -164,8 +165,9 @@ function hide()
 end
 
 -- depths: part -> 0 to 1; down: part -> the last frame in which the game had the letter; goes: in m/s;
--- found: is there a keyboard; values: a line of text, or nil
-function draw(depths, down, frame, goes, s, found, values)
+-- found: is there a keyboard; values: a line of text, or nil; own: the keyboard's own depths, because Head Look puts the
+-- lean of the head into the first ones
+function draw(depths, down, frame, goes, s, found, values, own)
     local screen = device()
     if panel and (screen.width ~= width or screen.height ~= height) then hide() end
     if not panel then build(s) end
@@ -196,7 +198,7 @@ function draw(depths, down, frame, goes, s, found, values)
         said = now
         speed(string.format(game.translate_string("st_hall_keys_speed"), now))
     end
-    local line = not found and game.translate_string("st_hall_keys_none") or look_for_lacks(depths, down, frame, s) or values or ""
+    local line = not found and game.translate_string("st_hall_keys_none") or look_for_lacks(own or depths, down, frame, s) or values or ""
     if line ~= noted then
         noted = line
         note(line)

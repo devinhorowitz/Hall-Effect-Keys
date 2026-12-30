@@ -160,6 +160,10 @@ def controls_still_to_be_found():
     check("it isn't the other key's letter that is missing", above(g) == "", above(g))
     g = game({"main/jump_on": False}, "W.where.Q = nil W.where.Space = 'rs_left' W.where.W = nil").key("W", 1).key("Space", 1).run(1500)
     check("the jump key's, which isn't on the screen", above(g) == "", above(g))
+    # nor while the game takes no letters: the keyboard still sends them, for a key that is on another's usual control
+    for key, options in (("W", {}), ("Space", {"main/jump_on": True}), ("Space", {"main/jump_on": False})):
+        g = game(options, "W.where.S = 'rt' W.where.%s = 'ls_down' W.input_off = true" % key).key(key, 1).run(1500)
+        check("%s, in a scene, %s" % (key, options), above(g) == "", above(g))
     g = game({"main/jump_on": False}, "W.where.Space = 'rs_up' W.where.W = nil").key("Space", 1).run(300).key("W", 1).run(1500)
     check("the jump key may hide it", above(g) == "", above(g))
     check("until it is up", above(g.key("Space", 0).run(1500)) == strings()["st_hall_keys_no_depth"] % "W", above(g))
@@ -318,20 +322,21 @@ MUTANTS = {
     "marks upside down": (V, "k.y + (1 - depth) * k.h, TICK", "k.y + depth * k.h, TICK"),
     "a mark at one side": (V, "    picture(\"white\", MARK, k.x + k.w - w, y, w, h)\n", ""),
     "the run mark in every key": (V, "if option == \"walk_on\" then mark(k, s.walk_until", "if true then mark(k, s.walk_until"),
-    "no hints": (V, " or look_for_lacks(depths, down, frame, s) or values", " or values"),
+    "no hints": (V, " or look_for_lacks(own or depths, down, frame, s) or values", " or values"),
     "hints at once": (V, "now - k.since >= LACKS_MS", "true"),
     "hints for good": (V, "if now - lack.at < READ_MS then", "if lack.what then"),
     "hints too short to read": (V, "LACKS_MS, READ_MS = 600, 3000", "LACKS_MS, READ_MS = 600, 1"),
     "a resting finger has no depth": (V, "k.had = on and (k.had or depths[part] > 0)", "k.had = depths[part] > 0"),
     "it had one once": (V, "k.had = on and (k.had or depths[part] > 0)", "k.had = k.had or depths[part] > 0"),
-    "a hidden key has none": (V, "not (k.had or deep)", "not k.had"),
+    "a hidden key has none": (V, "not (k.had or deep or", "not (k.had or"),
     "a depth that isn't told apart is none": (V, "time_global(), depths.other > 0, false", "time_global(), false, false"),
-    "only what is on the screen counts": (V, "    for part in pairs(KEYS) do\n        deep", "    for part in pairs(keys) do\n        deep"),
-    "it is the other key's letter": (V, "s.full and not typed and", "s.full and not on and"),
-    "the wrong key is named": (V, "if on and sent ~= 0 and not", "if on and not"),
+    "only what is on the screen counts": (V, "    for part, dik in pairs(diks) do\n        deep", "    for part in pairs(keys) do\n        local dik = diks[part]\n        deep"),
+    "it is the other key's letter": (V, "s.full and not typed then", "s.full and not on then"),
+    "the wrong key is named": (V, " or key_state and key_state(diks[part]) == 0)", ")"),
     "a light press without its letter": (V, "depths[part] >= s.full and not typed", "depths[part] > 0 and not typed"),
-    "what the game doesn't take is missing": (V, " and not typed and sent ~= 1 then", " and not typed then"),
-    "needs key_state": (V, "key_state and key_state(k.dik)", "key_state(k.dik)"),
+    "what the game doesn't take is missing": (V, " or key_state and key_state(dik) == 1\n", "\n"),
+    "only its own letter counts then": (V, " or key_state and key_state(dik) == 1\n", " or key_state and key_state(dik) == 1 and depths[part] >= s.full\n"),
+    "needs key_state": (V, " or key_state and key_state(dik) == 1\n", " or key_state(dik) == 1\n"),
     "an old hint in a new window": (V, "    lack.at = -1e9\n", ""),
     "no keyboard, not a word": (V, "not found and game.translate_string(\"st_hall_keys_none\") or ", ""),
     "no values": (V, " or values or \"\"", " or \"\""),

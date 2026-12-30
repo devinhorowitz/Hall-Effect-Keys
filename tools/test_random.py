@@ -275,8 +275,7 @@ class Player:
         self.g.do("W.send('on_option_change')")
 
     def nobody_listens(self):
-        """The game takes no keys just now, as in some scenes."""
-        self.excused = self.w.clock
+        """The game takes no keys just now, as in some scenes. What the keyboard sends is all there, so nothing is said to be missing."""
         self.pass_time(450)                                 # a finger that lifts in the very frame would be too much of a coincidence
         self.g.do("W.input_off = true")
         self.pass_time(50)

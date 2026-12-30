@@ -49,12 +49,14 @@ Multiply what you have for the player's state by it: a radius, a volume or a cha
 - The number of steps doesn't change. They go by the legs, which have one pace each for running, walking and crouching.
 
 If you can't change the other mod, it may have a function that this one can wrap. `MODS`, at the top of
-[`hall_keys_stealth.script`](../gamedata/scripts/hall_keys_stealth.script), has a line for each: the mod's name, its
-script, the function, and what becomes of its answer.
+[`hall_keys_stealth.script`](../gamedata/scripts/hall_keys_stealth.script), has a line for each: its script, the
+function, and what becomes of its answer. When the other mod first asks, the game's log says
+`[Hall Effect Keys] slower is quieter in` and its name.
 
 ### Who gets it
 
-"Read" means that the code was read and a stand-in is in the tests. Nothing on this list has been tried in the game yet.
+"Read" means that the code was read and a stand-in is in the tests. How loud and how far steps are heard hasn't been
+checked in the game yet, with or without another mod.
 
 | | What it goes by |
 |---|---|
@@ -85,7 +87,8 @@ the same number, so the two have agreed on this:
   walking state, 32, that this mod's walk key makes.
 - **The keys on the screen** show the head's lean as well: Head Look wraps `hall_keys_display.draw(depths, down, frame,
   goes, s, ...)` and hands in a table of its own, with `lean_left` and `lean_right`. The other depths come through its
-  `__index`, so the display reads them by name and never with `pairs`.
+  `__index`, so the display reads them by name and never with `pairs`. What a key lacks goes by the keyboard's own
+  depths, which come once more behind the dots.
 - **Each works without the other, and with any version of it.** So neither relies on a function being there.
 
 `tools/test_head_look.py` plays all of that with a short stand-in, and with Head Look's real scripts if a clone of it lies

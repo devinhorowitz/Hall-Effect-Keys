@@ -17,12 +17,15 @@ MUTANTS = {
     "quiet at rest": (F, "walk.shown, walk.share = false, false, nil, 0, 1 end", "walk.shown = false, false, nil, 0 end"),
     "nobody asks": (H, "            mod[what] = function(...)", "            mod[what .. \"_\"] = function(...)"),
     "the question is lost": (H, "return change((...), ask(...))", "return change((...), ask())"),
-    "the rest of the answer is lost": (H, "return state, quieter(loud), ...", "return state, quieter(loud)"),
+    "the rest of the answer is lost": (H, "return state, quieter(loud, \"Extended MovementSFX\"), ...", "return state, quieter(loud, \"Extended MovementSFX\")"),
     "every option is a loudness": (H, "if option == \"noise_scale\" then value", "if value ~= nil then value"),
-    "not a number": (H, "return type(loud) == \"number\" and", "return loud ~= nil and"),
+    "not a number": (H, "    if type(loud) ~= \"number\" then return loud end\n", "    if loud == nil then return loud end\n"),
     "a mod without the function": (H, "if type(ask) == \"function\" then", "if mod then"),
     "a mod by another's name": (H, "type(mod) == \"table\" and rawget(mod, what)", "mod and rawget(mod, what)"),
-    "not in the log": (H, "    if found[1] then printf", "    if false then printf"),
+    "not in the log": (H, "    if not told[mod] then", "    if false then"),
+    "in the log at every step": (H, "        told[mod] = true\n", ""),
+    "in the log once for all": (H, "    if not told[mod] then", "    if not next(told) then"),
+    "in the log before it asks": (H, "        if option == \"noise_scale\" then value = quieter(", "        quieter(1, \"Stealth Overhaul Reworked\")\n        if option == \"noise_scale\" then value = quieter("),
     "without the mod itself": (H, "if not (hall_keys and hall_keys.loudness) then return end", "if not hall_keys.loudness then return end"),
     "every step carries all the way": (H, "meters * loud)", "meters)"),
     "every step carries half as far": (H, "meters * loud)", "meters / 2)"),
@@ -73,6 +76,14 @@ function radius()
 end
 """
 MODS = {"footstep_sounds": STEPS, "stealth_mcm": OPTIONS, "stealth_noise": NOISE}
+# GAMMA's own Stealth Overhaul has the same script and function, and goes by what is seen alone.
+SEEN = """
+local set = { memory = 1, crouch = 0.4, icon = true }
+function get_config(option)
+    if set[option] == nil then printf("!MCM given bad path:%s", option) return end
+    return set[option]
+end
+"""
 
 
 def loud(g):
@@ -150,9 +161,27 @@ def all_of_it():
     check("and quiet again", loud(g) < 0.8)
 
 
+def named_in_the_log():
+    """A player pastes these lines into a report. So a mod is in there, once, if it really asks how loud the player is."""
+    def named(g):
+        return [line.split("slower is quieter in ")[1] for line in g.log.splitlines() if "slower is quieter in " in line]
+
+    g = Game(scripts=MODS)
+    check("nobody has asked", named(g) == [], g.log)
+    for _ in range(3):
+        g.do("footstep_sounds.step() stealth_mcm.get_config('other')")
+    check("a step", named(g) == ["Extended MovementSFX"], g.log)
+    for _ in range(3):
+        g.do("footstep_sounds.step() stealth_noise.radius()").key("W", 0.3).run(300)
+    check("and a noise", named(g) == ["Extended MovementSFX", "Stealth Overhaul Reworked"], g.log)
+    g = Game(scripts={"footstep_sounds": STEPS, "stealth_mcm": SEEN}).key("W", 0.3).run(500)
+    g.do("seen = {} footstep_sounds.step() for _, o in ipairs({ 'memory', 'crouch', 'icon' }) do seen[#seen + 1] = stealth_mcm.get_config(o) end")
+    check("GAMMA's Stealth Overhaul", named(g) == ["Extended MovementSFX"] and "!" not in g.log, g.log)
+    check("has its own answers", list(g.lua.globals().seen.values()) == [1, 0.4, True], list(g.lua.globals().seen.values()))
+
+
 def the_mods():
     g = Game(scripts=MODS)
-    check("named in the log", "slower is quieter in Extended MovementSFX, Stealth Overhaul Reworked" in g.log, g.log)
     steps, config = g.lua.eval("footstep_sounds"), g.lua.eval("stealth_mcm.get_config")
     check("at rest all is as they say", steps.step() == 1 and config("noise_scale") == (1.5, "noise_scale"), steps.step(), config("noise_scale"))
     for first, depth, volume in ((None, 0.3, 0.3), (None, 0.7, 1), ("Ctrl", 0.3, 0.5)):
@@ -226,7 +255,7 @@ def mods_that_differ():
     Game(mod=False, scripts={"hall_keys_stealth": source(H), **MODS}).run(500)
 
 
-TESTS = [as_loud_as_fast, louder_step_by_step, no_loud_moment, all_of_it, the_mods, the_games_own_steps, steps_in_an_older_game, mods_that_differ]
+TESTS = [as_loud_as_fast, louder_step_by_step, no_loud_moment, all_of_it, named_in_the_log, the_mods, the_games_own_steps, steps_in_an_older_game, mods_that_differ]
 
 if __name__ == "__main__":
     run(TESTS, MUTANTS)

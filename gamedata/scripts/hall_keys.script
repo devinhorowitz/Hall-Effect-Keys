@@ -819,7 +819,7 @@ local function on_update()
     if (s.show or s.keys or s.jump_on) and measure(actor, now) then picture("show", record, actor, state, now) end
     picture("show", show, now)
     if s.keys then
-        picture("keys", hall_keys_display.draw, depths, down, frame, sqrt(pace.x ^ 2 + pace.z ^ 2), s, reader ~= nil, s.show and line or nil)
+        picture("keys", hall_keys_display.draw, depths, down, frame, sqrt(pace.x ^ 2 + pace.z ^ 2), s, reader ~= nil, s.show and line or nil, depths)
     end
     frame = frame + 1
 end

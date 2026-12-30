@@ -7,20 +7,27 @@
     docs/OTHER-MODS.md
 ]]
 
-local function quieter(loud)
-    return type(loud) == "number" and loud * hall_keys.loudness() or loud
+local told = {}
+
+local function quieter(loud, mod)
+    if type(loud) ~= "number" then return loud end
+    if not told[mod] then
+        told[mod] = true
+        printf("[Hall Effect Keys] slower is quieter in %s", mod)
+    end
+    return loud * hall_keys.loudness()
 end
 
--- a mod's name, its script and the function in there; and what becomes of its answer: first comes what the function
--- was asked, then what it answered
+-- a mod's script and the function in there; and what becomes of its answer: first comes what the function was asked,
+-- then what it answered. The mod's name goes into the log once it has asked, because another one can have the same script
 local MODS = {
     -- the volume of steps, clothes and gear in the player's own ears; it is a part of GAMMA
-    { "Extended MovementSFX", "footstep_sounds", "get_move_state", function(_, state, loud, ...)
-        return state, quieter(loud), ...
+    { "footstep_sounds", "get_move_state", function(_, state, loud, ...)
+        return state, quieter(loud, "Extended MovementSFX"), ...
     end },
-    -- a factor for how far away the player's steps are heard
-    { "Stealth Overhaul Reworked", "stealth_mcm", "get_config", function(option, value, ...)
-        if option == "noise_scale" then value = quieter(value) end
+    -- a factor for how far away the player's steps are heard. Stealth Overhaul, which GAMMA has, never asks for it
+    { "stealth_mcm", "get_config", function(option, value, ...)
+        if option == "noise_scale" then value = quieter(value, "Stealth Overhaul Reworked") end
         return value, ...
     end },
 }
@@ -72,19 +79,16 @@ local function after_the_step()
 end
 
 local function on_first_update()
-    local found = {}
     for i = 1, #MODS do
-        local name, script, what, change = unpack(MODS[i])
+        local script, what, change = unpack(MODS[i])
         local mod = rawget(_G, script)
         local ask = type(mod) == "table" and rawget(mod, what)
         if type(ask) == "function" then
             mod[what] = function(...)
                 return change((...), ask(...))
             end
-            found[#found + 1] = name
         end
     end
-    if found[1] then printf("[Hall Effect Keys] slower is quieter in %s", table.concat(found, ", ")) end
 end
 
 function on_game_start()

@@ -8,10 +8,10 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from pretend_game import CORE, CROUCH, ROOT, SCRIPTS, STAND, Game, check, near, run  # noqa: E402
+from pretend_game import CORE, CROUCH, DISPLAY, ROOT, SCRIPTS, STAND, Game, check, near, run, strings  # noqa: E402
 from test_display import above, keys  # noqa: E402
 
-F = SCRIPTS[CORE]
+F, V = SCRIPTS[CORE], SCRIPTS[DISPLAY]
 
 # What it does about leaning, as far as this mod can tell: head_look_lean.script in short.
 LEAN = """
@@ -242,7 +242,17 @@ def on_the_screen():
         check("at rest", keys(g)["Q"]["at"] == 0 and not keys(g)["Q"]["lit"])
 
 
-TESTS = [another_key, the_same_side, the_other_side, walking_and_running, a_press_that_nobody_heard, a_key_without_a_depth, the_option_is_off, an_error_of_theirs, on_the_screen]
+def what_a_key_lacks():
+    """That goes by what the keyboard sends. The head's lean is no depth of a key, though it looks like one on the screen."""
+    for g in games():
+        g.head(-40).run(1000).do("W.input_off = true").run(1500)
+        check("%s: the game takes no keys, as in some scenes" % g.what, above(g) == "", above(g))
+    for g in games(setup="W.zoom, W.analog = true, false "):    # aiming, because no lean begins in a run
+        g.head(-40).run(1000).key("W", 1).run(1500)
+        check("%s: a key without a depth, beside it" % g.what, g.has("LEAN") and above(g) == strings()["st_hall_keys_no_depth"] % "W", above(g))
+
+
+TESTS = [another_key, the_same_side, the_other_side, walking_and_running, a_press_that_nobody_heard, a_key_without_a_depth, the_option_is_off, an_error_of_theirs, on_the_screen, what_a_key_lacks]
 
 MUTANTS = {
     "the head doesn't count beside a finger": (F, "max(by_head(part), s.lean_least", "max(0, s.lean_least"),
@@ -254,6 +264,8 @@ MUTANTS = {
     "a light press is a run": (F, "        later(level.hold_action, walk.key)\n", ""),
     "wild wishes come true": (F, "wish == wish and max(0, min(1, part == \"lean_left\" and -wish or wish)) or 0", "part == \"lean_left\" and -wish or wish"),
     "the key that the head holds is under a finger": (F, "    if by_hand(dik) then\n        hand[key[1]] = frame\n        read(now, key[1])\n    end\n    if not_for_player()", "    hand[key[1]] = frame\n    read(now, key[1])\n    if not_for_player()"),
+    "the head's lean is a key's depth": (V, "look_for_lacks(own or depths,", "look_for_lacks(depths,"),
+    "the keyboard's own depths are missing": (F, ", s.show and line or nil, depths)", ", s.show and line or nil)"),
     "the number stays after the finger": (F, "if not (by_hand(dik) and has_depth(dik, part, now)) then return straighten(actor) end", "if not (by_hand(dik) and has_depth(dik, part, now)) then return end"),
 }
 
