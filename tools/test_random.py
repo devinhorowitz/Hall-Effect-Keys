@@ -27,7 +27,7 @@ WAYS = {"W": 0, "D": 90, "S": 180, "A": 270}            # where a controller's s
 LOOK = """
 own = { speed = W.walk_accel, jump = W.jump_speed, look = W.look, toggle = {} }
 for name, v in pairs(W.toggle) do own.toggle[name] = v end
-problems, since, alone, space_at, walk_at, script_at, moved_at, pressed_at = {}, {}, {}, -1e9, -1e9, -1e9, -1e9, -1e9
+problems, since, alone, space_at, walk_at, script_at, moved_at = {}, {}, {}, -1e9, -1e9, -1e9, -1e9
 local band, abs, max = bit.band, math.abs, math.max
 local function problem(what, ...)
     local seen = { ... }
@@ -81,8 +81,8 @@ local function look()
     seen_log = #W.log + 1
     if abs(W.walk_accel - own.speed) > 1e-6 then problem("the walking speed", W.walk_accel, own.speed) end
     for name, v in pairs(own.toggle) do
-        -- a pause right after a script's press of a key comes before the update that gives the setting back; the game's menu does that itself
-        if W.toggle[name] ~= v and not (W.paused and W.now - pressed_at < 2 * W.dt) then problem("the player's setting", name, W.toggle[name]) end
+        -- a pause can come before the update that gives the setting back; nobody saves it in there, and the game's menu gives it back itself
+        if W.toggle[name] ~= v and not W.paused then problem("the player's setting", name, W.toggle[name]) end
     end
     local loud, moves = hall_keys.loudness(), down("kFWD", "kBACK", "kL_STRAFE", "kR_STRAFE")
     if loud < 0.0499 / W.run or loud > 1 then problem("how loud", loud) end      -- in the first moment of a light press the player still runs
@@ -92,6 +92,7 @@ local function look()
     if next(W.ranges) and not W.stopped() then problem("a limit on steps that stays") end
     if moves and not W.stopped() and abs(W.step(0.25) - 30 * loud) > 1e-6 then problem("how far a step is heard", loud) end
     if down("kJUMP") or W.keys.Space and W.keys.Space.at > 0 or W.air or W.vehicle or jump_depth > 0 then space_at = W.now end
+    if W.vehicle then moved_at = W.now end                  -- the walk key of the last frame before a car still counts in the first one after it
     if W.stopped() or W.vehicle then since = {} return end
     if down("kACCEL") then walk_at = W.now end
     for name, dik in pairs(KEYS) do
@@ -106,7 +107,7 @@ local function look()
     local dip = W.options["hall_keys/main/jump_on"] and W.now - space_at < 2500 and W.options["hall_keys/main/jump_dip"] or 0
     lasts("standing, but not as high", not crouched and (W.eye_goal > stand + 0.002 or W.eye_goal < stand - dip / 100 - 0.002), 2 * W.dt, W.eye_goal, stand - dip / 100)
     if crouched and W.eye_goal > stand + 0.002 then problem("crouched, but higher than standing", W.eye_goal) end
-    if W.box == 2 and box ~= 2 and W.now - walk_at > 300 and W.now - moved_at > 100 and not (own.toggle.g_walk_toggle or W.ceiling) then problem("in low crouch") end
+    if W.box == 2 and box ~= 2 and W.now - walk_at > 300 and W.now - moved_at > 100 + W.dt and not (own.toggle.g_walk_toggle or W.ceiling) then problem("in low crouch") end
     box = W.box
     if W.now - script_at < 200 then since = {} return end
     lasts("walks by itself", W.speed > 0 and not moves, 100 + 2 * W.dt, W.speed)
@@ -305,9 +306,9 @@ class Player:
         elif what == "options":
             self.g.do("W.send('on_option_change')")
         elif what == "press":
-            self.g.do("pressed_at = W.now local dik = bind_to_dik(key_bindings.%s) level.press_action(dik) level.release_action(dik)" % r.choice(("kUSE", "kSPRINT_TOGGLE", "kFWD")))
+            self.g.do("local dik = bind_to_dik(key_bindings.%s) level.press_action(dik) level.release_action(dik)" % r.choice(("kUSE", "kSPRINT_TOGGLE", "kFWD")))
         elif what == "crouch" and self.own("toggle.g_crouch_toggle"):
-            self.g.do("pressed_at = W.now local dik = bind_to_dik(key_bindings.kCROUCH) level.press_action(dik) level.release_action(dik)")
+            self.g.do("local dik = bind_to_dik(key_bindings.kCROUCH) level.press_action(dik) level.release_action(dik)")
         elif what == "crouch":
             for _ in range(r.choice((3, 30))):
                 self.g.do("script_at = W.now level.hold_action(bind_to_dik(key_bindings.kCROUCH))")
