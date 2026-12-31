@@ -85,8 +85,8 @@ down.
 
 ## Playing with a controller
 
-The left stick can walk you, slowly or fast, while Steam Input goes on turning your buttons into keys. Nobody has tried
-it with a real controller yet, so please [say how it goes](https://github.com/devinhorowitz/Hall-Effect-Keys/issues/new).
+The left stick can walk you, slowly or fast, while Steam Input goes on turning your buttons into keys. A player with an
+Xbox controller says it works perfectly.
 
 1. In your Steam Input layout, set the left stick to **Joystick**. Leave the rest as it is: buttons that type, and the
    right stick as your mouse.
