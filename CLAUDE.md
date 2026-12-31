@@ -8,7 +8,7 @@ how far they lean, how low they crouch and how high they jump. The [README](READ
 1. `pip install lupa`, then `python tools/build.py`. Every test should pass. They run the real scripts in a pretend game.
 2. Read [docs/OTHER-MODS.md](docs/OTHER-MODS.md): what the mod changes in the game, and when. The first lines of each script in
    `gamedata/scripts` say what that one is for.
-3. After a change: `python tools/mutants.py` breaks the scripts in over 300 ways and sees whether the tests notice, and
+3. After a change: `python tools/mutants.py` breaks the scripts in about 400 ways and sees whether the tests notice, and
    `python tools/test_random.py 1000 5000` plays a thousand random games, from number 5000 on. A problem names its game,
    so it can be played again.
 
@@ -31,7 +31,8 @@ gets:
   `tools/pretend_game.lua` follows the engine's source, https://github.com/themrdemonized/xray-monolith.
 - In every frame the engine updates the player first and then hands on the keys, both at the same `time_global()`. With
   `mt_schedulerRT 1` it is the other way around. Whatever tells one frame from the next has to work both ways: `W.frame`
-  in the pretend game plays either.
+  in the pretend game plays either. What is given to `level.add_call` comes after the keys and before the next update,
+  either way. The keys that this mod presses for a controller do too, so that nothing can tell them from a keyboard's.
 - A new rule in the scripts needs a test, and a broken copy in that test's `MUTANTS` that it catches.
 - An error of ours must never reach the game, and we never catch or cause one of another mod: callbacks go through
   `guarded`, and key presses for the game through `later`.

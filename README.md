@@ -6,8 +6,11 @@ https://github.com/user-attachments/assets/2ec7325f-b704-47c5-bdbb-83e186492e6f
 
 https://github.com/user-attachments/assets/e6ce910f-421c-4f2d-8d59-68cba8057c93
 
-**Version 0.3.0.** Tried in GAMMA on a Keychron Q6 HE: walking, leaning, crouching and the wind-up jump work, and slow
-steps reach stalkers and dogs from less far. Other keyboards haven't been tried yet, so please say how yours does.
+**Version 0.3.0** is the newest release. Tried in GAMMA on a Keychron Q6 HE: walking, leaning, crouching and the
+wind-up jump work, and slow steps reach stalkers and dogs from less far. Other keyboards haven't been tried yet, so
+please say how yours does.
+
+What is marked *0.4.0* is in the files here, but in no release and not tried in the game yet.
 
 ## What it does
 
@@ -23,6 +26,8 @@ This mod passes the depth on:
 - **Jumping, if you turn it on:** the space bar winds up, and your view sinks as you press it. Let go suddenly
   and you jump, higher the deeper and faster it was. Let go slowly and you only stand up.
 - **Your keys on the screen** fill up as you press them, so you see what the game gets.
+- **[With a controller](#playing-with-a-controller)** *(0.4.0)*, the further you push the left stick, the faster you
+  walk.
 
 Your keyboard and mouse keep working as before. A key that sends no depth behaves the way it always did.
 
@@ -32,6 +37,8 @@ It has to act as an Xbox controller **while it still types**. To find out before
 the [latest release](https://github.com/devinhorowitz/Hall-Effect-Keys/releases/latest), unpack it, and open
 `key-check.html` in Chrome or Edge. The check takes about a minute. It looks only at W, A, S, D, Q, E, Left Ctrl
 and game controllers, and it sends nothing.
+
+Does yours stop typing in that mode? Version 0.4.0 can [press the game's keys for it](#if-your-keyboard-stops-typing).
 
 | Keyboard | Letters and depth together | Tried in the game |
 |---|---|---|
@@ -67,6 +74,31 @@ keyboard keys**; these two count for the whole keyboard. The controls and the ac
 profile, which has to be the active one while you play. Profile 3 is meant for it: **fn + P + C** switches to
 it, **fn + P + Z** back to profile 1.
 
+### If your keyboard stops typing
+
+*0.4.0.* Some keyboards send no letters while they act as a controller. Then the mod can press the game's keys for you:
+in its options, under **Xbox controller mode**, set **Device** to **Keyboard that doesn't type**.
+
+Without the letters the mod can't see which key is on which control. So use the layout above, or choose your own controls
+on that page. The jump key always has to be chosen there, unless it still types. A press counts from a tenth of the way
+down.
+
+## Playing with a controller
+
+*0.4.0.* The left stick can walk you, slowly or fast, while Steam Input goes on turning your buttons into keys. Nobody
+has tried it with a real controller yet, so please say how it goes.
+
+1. In your Steam Input layout, set the left stick to **Joystick**. Leave the rest as it is: buttons that type, and the
+   right stick as your mouse.
+2. In the mod's options, under **Xbox controller mode**, set **Device** to **Controller**.
+
+The mod presses W, A, S and D for you, in eight directions. Your buttons lean, crouch and jump as before, without a
+depth. On the same page you can choose a trigger for one of these instead.
+
+For the whole game on a controller, menus included, take
+[Gamepad At Your Service](https://github.com/oesoy1/G.A.Y.S.-Supports-All-Exes). Its stick walks at any speed too, so
+use one or the other.
+
 ## Installing
 
 You need the [Modded Exes](https://github.com/themrdemonized/xray-monolith) and
@@ -88,9 +120,9 @@ The options are under Mod Configuration, Hall Effect Keys. The mod is in English
 
 | It says | What to do |
 |---|---|
-| no keyboard with key depth found | Turn on the keyboard's controller mode. On a Keychron: **XBox Mode**. |
+| no keyboard with key depth found; in 0.4.0, no key depth, the game sees no Xbox controller | Turn on the keyboard's controller mode. On a Keychron: **XBox Mode**. With a controller: start the game from Steam, with the left stick on **Joystick**. |
 | a key press, but no depth | Put that key on a control, and make that profile the active one. |
-| its depth, but no key press | Let the keyboard type in controller mode. On a Keychron: **Enable or disable keyboard keys**. |
+| its depth, but no key press | Let the keyboard type in controller mode. On a Keychron: **Enable or disable keyboard keys**. If yours can't, or with a controller, choose it under **Device** *(0.4.0)*. |
 
 When everything works, turn the keys off with **Show the keys**, or leave them on for a video.
 **Show the values on screen** adds the exact numbers. It also writes to the game's log how fast you really
@@ -140,8 +172,9 @@ touches.
 ## How it works
 
 The game never looks at controllers, but its scripts can. The mod reads the depth with Windows' own XInput
-library, and scales the game's walking speed, lean angle, eye height and jump while a key is down. It is made of
-scripts, a few lines of config and five small pictures: no DLL, and no game file is replaced.
+library, and scales the game's walking speed, lean angle, eye height and jump while a key is down. Where no letters
+come with the depth, it can press the game's keys as well *(0.4.0)*. It is made of scripts, a few lines of config and
+five small pictures: no DLL, and no game file is replaced.
 
 ## Taking part
 

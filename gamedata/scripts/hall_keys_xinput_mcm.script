@@ -1,6 +1,10 @@
 --[[
-    A reader for Hall Effect Keys: keyboards that act as an Xbox controller while they still type.
-    Windows' own XInput library gives the values; nothing is installed or hooked.
+    A reader for Hall Effect Keys: keyboards that act as an Xbox controller, and controllers. Windows'
+    own XInput library gives the values; nothing is installed or hooked.
+
+    Most of it is for a keyboard that types as well: it finds out by itself which key is on which control.
+    One that doesn't type can't show that, and a controller has no keys. The player says which it is, and
+    for these two hall_keys.script presses the game's keys.
 
     Everything about this way of reading a keyboard is in this file: the reader, and its page in the
     mod's options (MCM shows the page of any script whose name ends in "mcm").
@@ -18,6 +22,11 @@ local USUAL = {
 local OTHER_WAY = {
     ls_up = "ls_down", ls_down = "ls_up", ls_left = "ls_right", ls_right = "ls_left",
     rs_up = "rs_down", rs_down = "rs_up", rs_left = "rs_right", rs_right = "rs_left",
+}
+-- and the direction across
+local ACROSS = {
+    ls_up = "ls_right", ls_down = "ls_right", ls_left = "ls_up", ls_right = "ls_up",
+    rs_up = "rs_right", rs_down = "rs_right", rs_left = "rs_up", rs_right = "rs_up",
 }
 
 ---------------------------------------------------------------- Windows
@@ -46,6 +55,7 @@ end
 ---------------------------------------------------------------- the reader
 
 local reader = { name = "an Xbox controller" }
+local kind                      -- by the options: "types", "silent" or "stick", for a keyboard that types or doesn't, or a controller
 local at, rest = {}, {}         -- control -> how far it is moved, 0 to 1: now, and while no key was down
 local still, next_rest = false, 0       -- true once every control was exactly at 0: this one has no worn stick
 local map, auto = nil, {}       -- part -> its control; part -> true if the options leave that to the mod
@@ -196,6 +206,24 @@ local function find_controls(fingers, now)
     end
 end
 
+---------------------------------------------------------------- a controller
+
+-- The game walks by keys: one direction, or the two on either side of where the stick points. So a direction counts as
+-- far as 65 degrees beside it, and once it does, a little further, or it would flicker at the line. How far the stick is
+-- pushed, whichever way, is the depth.
+local BESIDE, STAYS = math.cos(math.rad(65)), math.cos(math.rad(70))
+local MIDDLE = 0.24             -- a stick that nobody touches can be this far from its middle, says Microsoft
+local pointed = {}              -- part -> true while the stick points its way
+
+local function pushed(part, control)
+    if not ACROSS[control] then return at[control] end                  -- a trigger
+    local along = at[control]
+    local far = math.sqrt(along ^ 2 + at[ACROSS[control]] ^ 2)
+    local d = 0.1 + 0.9 * (far - MIDDLE) / (1 - MIDDLE)                 -- 0.1 is where a key is pressed
+    pointed[part] = d > 0 and along / far > (pointed[part] and STAYS or BESIDE)
+    return pointed[part] and d or 0
+end
+
 ---------------------------------------------------------------- the options, and which controller it is
 
 local function option(id, default)
@@ -206,8 +234,8 @@ local function option(id, default)
 end
 
 local function all_options()
-    local list = { tostring(option("pad", 0)) }
-    for i, part in ipairs(PARTS) do list[i + 1] = tostring(option(part, "auto")) end
+    local list = { tostring(option("pad", 0)), tostring(option("device", "types")) }
+    for i, part in ipairs(PARTS) do list[i + 2] = tostring(option(part, "auto")) end
     return table.concat(list, " ")
 end
 
@@ -218,12 +246,20 @@ local function load_options()
         auto[part] = control == "auto"
         if not auto[part] and control ~= "none" then map[part] = control end
     end
-    for _, part in ipairs(PARTS) do
+    local was = kind
+    kind = option("device", "types")
+    reader.gamepad = kind == "stick"
+    reader.presses = reader.gamepad or kind == "silent"
+    for i, part in ipairs(PARTS) do
+        if reader.gamepad and i > 4 then break end                      -- its other stick is for the view, its triggers are for the gun
         if auto[part] and not owner(USUAL[part]) then map[part] = USUAL[part] end
     end
     local number = tonumber(option("pad", 0)) or 0
     fixed = number > 0
-    if fixed then use(number - 1) end
+    if fixed then use(number - 1) elseif was and kind ~= was then use(pad) end
+    if reader.presses then
+        printf("[Hall Effect Keys] this mod presses the keys, for %s", reader.gamepad and "a controller" or "a keyboard that doesn't type")
+    end
 end
 
 -- uses the first controller that passes the test; false if there is none
@@ -242,10 +278,12 @@ local function find(test, now)
 end
 
 -- Keys are down, and none has a depth. With two controllers, the keyboard is the other one if that shows
--- one of them on its usual control, further than any worn stick rests.
+-- one of them on its usual control, further than any worn stick rests. If there are no letters to go by, any control in
+-- use will do: then fingers has all the parts.
 local function look_elsewhere(fingers, now)
+    if fixed or now < next_look then return end
     for _, c in pairs(map) do
-        if moved(c) > 0 then return end
+        if moved(c) > (reader.presses and 0.3 or 0) then return end
     end
     next_look = now + 100
     local part, control
@@ -256,7 +294,7 @@ local function look_elsewhere(fingers, now)
         end
     end
     if find(shows_one, now) then
-        printf("[Hall Effect Keys] the keyboard is %s", reader.name)
+        printf("[Hall Effect Keys] the %s is %s", reader.gamepad and "one in use" or "keyboard", reader.name)
         if map[part] ~= control then take(part, control) end
     else
         look_at(pad)
@@ -271,10 +309,15 @@ function reader.poll(depths, held, fingers)
         empty = {}
         if fixed or not find(function() return true end, now) then return false end
     end
+    if reader.presses then
+        look_elsewhere(map, now)
+        for part, c in pairs(map) do depths[part] = reader.gamepad and pushed(part, c) or moved(c) end
+        return true
+    end
     find_moving(now)
     if held and fingers[held] then
         find_controls(fingers, now)
-        if not fixed and now >= next_look then look_elsewhere(fingers, now) end
+        look_elsewhere(fingers, now)
     elseif not held then
         learn_rest(now)
     end
@@ -299,14 +342,17 @@ end
 ---------------------------------------------------------------- its page in the options
 
 local CONTROLS = { "auto", "none", "ls_up", "ls_down", "ls_left", "ls_right", "rs_up", "rs_down", "rs_left", "rs_right", "lt", "rt" }
+local DEVICES = { "types", "silent", "stick" }
 
 function on_mcm_load()
-    local controls, pads = {}, { { 0, "hall_keys_auto" } }
+    local controls, pads, devices = {}, { { 0, "hall_keys_auto" } }, {}
     for i, id in ipairs(CONTROLS) do controls[i] = { id, "hall_keys_" .. id } end
+    for i, id in ipairs(DEVICES) do devices[i] = { id, "hall_keys_" .. id } end
     for i = 1, 4 do pads[i + 1] = { i, "hall_keys_pad_" .. i } end
     local rows = {
         { id = "title", type = "slide", link = "ui_options_slider_player", text = "ui_mcm_menu_hall_keys_xinput", size = { 512, 50 }, spacing = 20 },
         { id = "about", type = "desc", text = "ui_mcm_hall_keys_xinput_about" },
+        { id = "device", type = "list", val = 0, def = "types", content = devices, hint = "hall_keys_device" },
         { id = "pad", type = "list", val = 2, def = 0, content = pads, hint = "hall_keys_pad" },
     }
     for _, part in ipairs(PARTS) do

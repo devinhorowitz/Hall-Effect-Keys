@@ -4,14 +4,15 @@
 
     The letters stay in charge. The game moves, leans and crouches because a key is down, as it
     always did; this script only adds how far it is down. A key that has never shown a depth is left
-    to the game.
+    to the game. For a keyboard that sends no letters while it sends depths, and for a controller, this
+    script presses the game's keys as well: see plan_strokes().
 
     Where the depth comes from is up to the readers, one file for each way of reading a keyboard
     (hall_keys_xinput_mcm.script reads Xbox controllers). docs/ADD-A-KEYBOARD.md shows how to write
     one; nothing in this file has to change for it.
 ]]
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 
 DEFAULTS = {                    -- the options page takes them from here
     full = 85,                  -- % of the way down that counts as all the way
@@ -84,6 +85,8 @@ local hand = {}                 -- the same for a finger on it: Head Look, for o
 local fingers = {}              -- part -> true for each key under a finger, for the readers
 local keys = {}                 -- key code -> what is known about its depth
 local readers, reader = {}, nil
+local typed, typing = {}, {}    -- the keys that this script has down for the player: key code -> part, and part -> key code
+local strokes, count = {}, 0    -- and what it does with them in this frame: a function and a key code each
 local read_at, read_time, next_search = -1, 0, 0        -- of the last look at the keyboard: the frame, and the game's time
 local moment = 0                                        -- and when that really was, on a clock of its own: see wind()
 
@@ -98,6 +101,10 @@ local moment = 0                                        -- and when that really 
 --                       Where a deeper key hides another, the hidden one is minus the depth of the deeper:
 --                       it counts as it was before, but no deeper than that.
 --                       depths.other is for a key that is down while the reader can't tell which one it is.
+--   presses             true if no letters come with the depths. Then the game's keys are pressed here, from a depth of
+--                       0.1 on, and held is of no use: of two keys that hide each other only the deeper can be down.
+--                       It may change at any time, and so may
+--   gamepad             true if this isn't a keyboard, so a letter without a depth is nothing to complain about.
 function add_reader(r)
     readers[#readers + 1] = r
 end
@@ -165,6 +172,7 @@ end
 -- rests on a key the depth can be 0 while the letter stays. A key that has never shown one is the game's,
 -- and so are all of them again after a whole press without any: the keyboard is in another profile.
 local function has_depth(dik, part, now)
+    if reader and reader.presses then return typed[dik] ~= nil end      -- a letter from elsewhere is a full press
     local k = keys[dik] or { held = -1000 }
     keys[dik] = k
     if now - k.held > LATE_MS then k.began, k.shown = now, false end
@@ -180,6 +188,29 @@ end
 -- false for a key that another script presses for the player
 local function by_hand(dik)
     return not key_state or key_state(dik) == 1
+end
+
+-- Whoever wants to know that asks the game, and it knows only the keyboard. But the keys in typed are under a finger as
+-- well, or a stick is. So from the first of them on, the game's function says so, to this script and to all others.
+local ask_game
+local function vouch()
+    if ask_game or not key_state then return end
+    ask_game = key_state
+    _G.key_state = function(dik, ...)
+        if typed[dik] then return 1 end
+        return ask_game(dik, ...)
+    end
+end
+
+-- the keyboard itself has this key down
+local function by_letter(dik)
+    local ask = ask_game or key_state
+    return ask ~= nil and ask(dik) == 1
+end
+
+-- From here on nothing is pressed or let go of any more: the last moment of a life or of a level, or an error.
+local function drop_strokes()
+    typed, typing, strokes, count = {}, {}, {}, 0
 end
 
 -- The deepest point of the last tenth of a second. On the way up a key passes every lighter depth
@@ -367,6 +398,12 @@ local function toggle_back()
         exec_console_cmd("g_crouch_toggle on")
     end
 end
+-- The same before the game has moved the player. The last hold then goes on as a toggled crouch, until the toggle has been
+-- off for an update after all: on_turn() sees to that.
+local function toggle_back_early()
+    duck.held_over = duck.held_over or duck.toggle
+    toggle_back()
+end
 
 -- does this press of the crouch key follow the finger?
 local function follows(dik, now)
@@ -507,7 +544,7 @@ local function jump_pressed(actor, dik, now)
     leap.air = nil
     -- A reader may find out whose a depth is only when the key is well on its way. So a first press winds up on trust, and
     -- wind() soon sees whether it has a depth.
-    local may = has_depth(dik, "jump", now) or reader and leap.plain ~= dik
+    local may = has_depth(dik, "jump", now) or reader and not reader.presses and leap.plain ~= dik
     if not may or axr_main.weapon_is_zoomed then return end
     if has(state, JUMP + FALL) then
         leap.air = dik
@@ -705,12 +742,14 @@ local function eyes_back(actor)
     if duck.follow then set_eyes(actor, 0) elseif leap.low then set_eyes(actor, duck.stand) end
     duck.follow, leap.low = nil, false
 end
-local LET_GO = { toggle_back, restore_speed, straighten, eyes_back, end_jump }
+local LET_GO = { toggle_back_early, restore_speed, straighten, eyes_back, end_jump }
 
 local function fail(err)
     off = true
     printf("![Hall Effect Keys %s] switched off after an error: %s", VERSION, err)
     for i = 1, #LET_GO do pcall(LET_GO[i], db.actor) end                -- one of them may be what fails
+    for dik in pairs(typed) do later(level.release_action, dik) end
+    drop_strokes()
     pcall(drop_hidden_key)
     pcall(hide_keys)
 end
@@ -727,6 +766,9 @@ local KEYS = {                  -- the game's action -> its part, the option tha
     [key_bindings.kCROUCH] = { "crouch", "crouch_on", crouch },
     [key_bindings.kJUMP] = { "jump", "jump_on", jump_held },
 }
+
+local ACTIONS = {}              -- part -> the game's action
+for action, key in pairs(KEYS) do ACTIONS[key[1]] = action end
 
 local next_idle = 0             -- when to look at the keys at rest
 
@@ -760,6 +802,12 @@ local function on_hold(dik)
     end
     if not_for_player() then return wind_down() end
     if s[key[2]] then key[3](db.actor, dik, key[1], now) end
+end
+
+-- Before anybody hears of a key. Some mods take down the crouch toggle then, to put it back later, so it has to be the
+-- player's own.
+local function on_coming_press()
+    if ours ~= frame then toggle_back_early() end
 end
 
 local function on_press(dik)
@@ -798,14 +846,72 @@ local function let_go(actor)
     for i = 1, #LET_GO do LET_GO[i](actor) end
 end
 
+---------------------------------------------------------------- after the keyboard's turn: pressing the keys for whatever sends depths alone
+
+-- Some keyboards send no letters while they act as a controller, and a controller never does. Then the depths press the
+-- game's keys: right after the engine has handed on those of the keyboard, and like it does, first all that change, then
+-- every one that is down. They go through the engine as well, so the game, its menus, a car and the other mods get what a
+-- keyboard would give them, when it would. So does this script: nothing above makes a difference, but that these keys have a
+-- depth and all others don't. Whether a part is switched on in the options is no matter here either.
+local function stroke(action, dik)
+    strokes[count + 1], strokes[count + 2] = action, dik
+    count = count + 2
+end
+
+local function plan_strokes()
+    if reader and reader.presses then read(time_global()) end
+    local presses = reader and reader.presses
+    for i = 1, #PARTS do
+        local part = PARTS[i]
+        local d, dik = presses and depths[part] or 0, typing[part]
+        if dik and by_letter(dik) then                                  -- the same key on a keyboard, which lets go of it later
+            typing[part], typed[dik] = nil, nil
+        elseif dik and d < START / 2 then
+            typing[part], typed[dik] = nil, nil
+            stroke(level.release_action, dik)
+        elseif not dik and d >= START then
+            dik = bind_to_dik(ACTIONS[part])
+            if dik ~= 0 and not typed[dik] and not by_letter(dik) then
+                vouch()
+                typing[part], typed[dik] = dik, part
+                stroke(level.press_action, dik)
+            end
+        end
+    end
+    for i = 1, #PARTS do
+        local dik = typing[PARTS[i]]
+        if dik then stroke(level.hold_action, dik) end
+    end
+end
+
+-- Outside of guarded(), like all that runs other mods' scripts; and this script listens this time.
+local function type_strokes()
+    local list, n = strokes, count
+    count = 0
+    for i = 1, n, 2 do
+        if strokes ~= list then return end                              -- one of them was the last
+        list[i](list[i + 1])
+    end
+end
+
+local function on_turn()
+    plan_strokes()
+    if duck.held_over and not riding then stroke(toggle_off) end        -- if no key holds the crouch, the next update ends it
+end
+
 local function on_update()
     local actor, now, state = db.actor, time_global(), level.actor_moving_state()
-    toggle_back()
+    local was_riding = riding
+    riding = actor.get_attached_vehicle ~= nil and actor:get_attached_vehicle() ~= nil
+    if riding then
+        toggle_back_early()                                             -- in there the game doesn't move the player
+    else
+        if duck.toggle then duck.held_over = nil end
+        toggle_back()
+    end
     restore_speed(actor)
     if walk.frame ~= frame then walk.runs, walk.light, walk.since, walk.shown, walk.share = false, false, nil, 0, 1 end     -- no direction is down
     if tilt.frame ~= frame and not has(state, LOOKOUT) then straighten(actor) end
-    local was_riding = riding
-    riding = actor.get_attached_vehicle ~= nil and actor:get_attached_vehicle() ~= nil
     -- a crouch can't begin in the air or on a ladder; and one that a ladder has ended, but not its toggle, begins again
     if has(state, CLIMB) and duck.was or now < duck.wait and has(state, JUMP + FALL + CLIMB) then duck.wait = now + CROUCH_MS end
     duck.was = has(state, CROUCH)
@@ -822,15 +928,23 @@ local function on_update()
     if (s.show or s.keys or s.jump_on) and measure(actor, now) then picture("show", record, actor, state, now) end
     picture("show", show, now)
     if s.keys then
-        picture("keys", hall_keys_display.draw, depths, down, frame, sqrt(pace.x ^ 2 + pace.z ^ 2), s, reader ~= nil, s.show and line or nil, depths)
+        picture("keys", hall_keys_display.draw, depths, down, frame, sqrt(pace.x ^ 2 + pace.z ^ 2), s, reader, s.show and line or nil, depths)
     end
     frame = frame + 1
 end
+
+local guarded
 
 local function on_first_update()
     load_settings()
     read_boxes()
     walk.key = find_walk_key()
+    local my_turn = guarded(on_turn, true)
+    level.add_call(function()
+        my_turn()
+        type_strokes()
+        return false                                                    -- not the last time
+    end, function() end)
     printf("[Hall Effect Keys %s] ready: %s ways to read a keyboard, walk key %s, crouch box %s%s", VERSION, #readers,
         walk.key or "none", duck.base and "found" or "missing", s.other and ", lean and crouch left to " .. s.other or "")
 end
@@ -846,18 +960,24 @@ end
 -- The game's menu: there are no updates while it is open, and it can save the setting. And what is pressed in there
 -- is heard of only once it is down, so a light walk waits again, in case it is the crouch key.
 local function on_menu()
-    toggle_back()
+    toggle_back_early()
     walk.light, walk.since = false, nil
+end
+
+local function on_death()
+    drop_strokes()
+    toggle_back()
 end
 
 local function on_leave()
     s = nil
+    drop_strokes()
     toggle_back()
     drop_hidden_key()
 end
 
 -- an error here must not reach the game, or the other mods' scripts
-local function guarded(work, needs_player)
+function guarded(work, needs_player)
     return function(...)
         if off or (needs_player and not (s and db.actor and db.actor:alive())) then return end
         local ok, result = pcall(work, ...)
@@ -875,6 +995,7 @@ end
 function on_game_start()
     RegisterScriptCallback("actor_on_first_update", guarded(on_first_update))
     RegisterScriptCallback("actor_on_update", guarded(on_update, true))
+    RegisterScriptCallback("on_before_key_press", guarded(on_coming_press, true))
     RegisterScriptCallback("on_key_press", guarded(on_press, true))
     RegisterScriptCallback("on_key_hold", guarded(on_hold, true))
     RegisterScriptCallback("on_key_release", guarded(on_release, true))
@@ -884,7 +1005,7 @@ function on_game_start()
         if letting_go(dik) then flags.ret_value = false end
     end)
     RegisterScriptCallback("on_option_change", guarded(on_options, true))
-    RegisterScriptCallback("actor_on_before_death", guarded(toggle_back))       -- there are no updates after it
+    RegisterScriptCallback("actor_on_before_death", guarded(on_death))          -- there are no updates after it
     RegisterScriptCallback("main_menu_on_init", guarded(on_menu))
     RegisterScriptCallback("actor_on_net_destroy", guarded(on_leave))
 end

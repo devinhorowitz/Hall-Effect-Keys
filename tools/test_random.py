@@ -20,13 +20,14 @@ GAMES, STEPS = 60, 40
 KEYS = ("W", "S", "A", "D", "Q", "E", "Ctrl", "Space")
 CONTROLS = ("ls_up", "ls_down", "ls_left", "ls_right", "rs_up", "rs_down", "rs_left", "rs_right", "lt", "rt")
 USERS = dict(zip(KEYS, ("ls_up", "ls_down", "ls_left", "ls_right", "rs_left", "rs_right", "rs_down", "rs_up")))
-DIP = 0.25
+PARTS = dict(zip(KEYS, ("forward", "back", "left", "right", "lean_left", "lean_right", "crouch", "jump")))
+WAYS = {"W": 0, "D": 90, "S": 180, "A": 270}            # where a controller's stick goes for each
 
 # What must hold in every frame. own: what the player has set, or another mod.
 LOOK = """
 own = { speed = W.walk_accel, jump = W.jump_speed, look = W.look, toggle = {} }
 for name, v in pairs(W.toggle) do own.toggle[name] = v end
-problems, since, space_at, walk_at, script_at, moved_at, pressed_at = {}, {}, -1e9, -1e9, -1e9, -1e9, -1e9
+problems, since, alone, space_at, walk_at, script_at, moved_at, pressed_at = {}, {}, {}, -1e9, -1e9, -1e9, -1e9, -1e9
 local band, abs, max = bit.band, math.abs, math.max
 local function problem(what, ...)
     local seen = { ... }
@@ -41,7 +42,7 @@ end
 local function down(...)
     for _, action in ipairs({ ... }) do
         for _, dik in ipairs(W.bind[action]) do
-            if W.letters[dik] then return true end
+            if key_state(dik) == 1 then return true end
         end
     end
     return false
@@ -49,6 +50,14 @@ end
 -- Of several keys that are pressed for the first time at once, the mod can take one for another until either is pressed alone;
 -- and a jump key without a depth for one that a finger rests on. Then the jump key has that other key's depth, and letting go
 -- of that one is a jump. So this goes by what the reader takes to be the jump key's depth.
+-- Where the mod presses the keys, each of them needs a depth: of the key itself, or of the controller's stick or trigger.
+local function touched(name)
+    local pad, k = W.pads[1], W.keys[name]
+    if pad == "keyboard" then return W.analog and k and k.at >= 0.05 end
+    local control = pad and controls[name]
+    if control == "stick" then return (pad.lx or 0) ^ 2 + (pad.ly or 0) ^ 2 > (0.19 * 32767) ^ 2 end
+    return control and (pad[control] or 0) >= 12
+end
 local jump_depth = 0
 for i = 1, 250 do
     local name, reader = debug.getupvalue(hall_keys_xinput_mcm.on_game_start, i)
@@ -85,6 +94,10 @@ local function look()
     if down("kJUMP") or W.keys.Space and W.keys.Space.at > 0 or W.air or W.vehicle or jump_depth > 0 then space_at = W.now end
     if W.stopped() or W.vehicle then since = {} return end
     if down("kACCEL") then walk_at = W.now end
+    for name, dik in pairs(KEYS) do
+        alone[name] = key_state(dik) == 1 and not W.letters[dik] and not touched(name) and (alone[name] or 0) + 1 or 0
+        if alone[name] > 2 * W.lag + 2 then problem("nobody presses " .. name) end          -- a depth can come that many frames late
+    end
     local crouched, leans = band(W.real, 16) ~= 0, band(W.real, 24576) ~= 0
     lasts("the jump speed", W.jump_speed ~= own.jump, 320 + 2 * W.dt, W.jump_speed, own.jump)
     local wants_to = down("kL_LOOKOUT", "kR_LOOKOUT") or head_leans()
@@ -122,7 +135,21 @@ class Player:
         if r.random() < 0.2:
             self.where[r.choice(KEYS)] = None
         self.options = {"main/jump_on": r.random() < 0.6, "main/jump_dip": 25, "main/keys": r.random() < 0.7}
+        # Most games are played on a keyboard that types. In the others the mod presses the keys: for a keyboard that doesn't, or for
+        # a controller. That one has a stick and maybe its triggers for them, and beside it there is an ordinary keyboard.
+        self.device, self.on_pad = {3: "silent", 4: "stick"}.get(seed % 5, "types"), {}
+        if self.device == "stick":
+            self.where = dict.fromkeys(KEYS)
+            self.on_pad = {**dict.fromkeys(WAYS, "stick"), **r.choice(({}, {"Ctrl": "lt"}, {"Ctrl": "lt", "Space": "rt"}))}
+            self.options.update({"xinput/" + PARTS[k]: c for k, c in self.on_pad.items() if c != "stick"})
+        elif self.device == "silent":
+            self.options.update({"xinput/" + PARTS[k]: c or "none" for k, c in self.where.items()})
+        if self.device != "types":
+            self.options["xinput/device"] = self.device
+        self.pad = "{}" if self.on_pad else "'keyboard'"
         setup = "stand = %r " % STAND + "".join("W.where.%s = %s " % (k, "'%s'" % c if c else "nil") for k, c in self.where.items())
+        setup += "W.types, W.pads[1] = %s, %s " % ("false" if self.device == "silent" else "true", self.pad)
+        setup += "controls = { %s } " % ", ".join("%s = '%s'" % c for c in self.on_pad.items())
         setup += "W.dt, W.lag, W.work = %d, %d, %s " % (r.choice((7, 17, 17, 33)), r.choice((0, 0, 1, 2)), r.choice((0, 0.1, 0.3, 0.6, 0.95)))
         setup += "W.keys_first = %s " % r.choice(("false", "false", "false", "true"))
         for name, usual in (("crouch", 0.6), ("sprint", 0.6), ("walk", 0.1), ("lookout", 0.15)):
@@ -170,7 +197,21 @@ class Player:
         depth = self.r.choice((0.15, 0.3, 0.5, 0.6, 0.8, 1, 1, 1)) if depth is None else depth
         ms = self.r.choice((10, 30, 60, 150, 400))
         self.done[-1] += " %s %s %d" % (name, depth, ms)
-        self.g.key(name, depth, ms, self.point, self.off)
+        if name in self.on_pad and self.r.random() < 0.8:
+            self.move(name, depth, turn=self.r.choice((0, 0, 20, 45, 66, -30)))
+            self.done[-1] += " by the controller"
+        else:
+            self.g.key(name, depth, ms, self.point, self.off)
+
+    def move(self, name, depth, ms=0, off=0.04, turn=0):
+        """What has this key's depth: the key itself, or the controller's stick or trigger, which is there at once."""
+        control = self.on_pad.get(name)
+        if control == "stick":
+            self.g.do("if W.pads[1] then W.push(%s, %r) end" % (WAYS[name] + turn, depth and 0.24 + (depth - 0.1) * 0.76 / 0.9))
+        elif control:
+            self.g.do("if W.pads[1] then W.pads[1].%s = %d end" % (control, depth * 255))
+        else:
+            self.g.key(name, depth, ms, self.point, off)
 
     def lift(self):
         for name in self.r.sample(KEYS, 3):
@@ -199,7 +240,7 @@ class Player:
         """Something that changes what the player can do, for a while."""
         what = self.r.choice(("zoom", "zoom", "tired", "ladder", "air", "menu", "vehicle", "paused"))
         self.done[-1] += " " + what
-        self.g.do("W.%s = true" % what)
+        self.g.do("W.%s = true" % ("get_in" if what == "vehicle" and self.seed % 2 else what))
         self.play_on()
         self.g.do("W.%s = false" % what)
 
@@ -297,7 +338,7 @@ class Player:
         what = self.r.choice(("W.pads[1] = nil", "W.analog = false", "W.pads[2] = { lx = 3000, ry = -2000 }"))
         self.g.do(what)
         self.play_on()
-        self.g.do("W.pads[1], W.pads[2], W.analog = 'keyboard', nil, true")
+        self.g.do("W.pads[1], W.pads[2], W.analog = %s, nil, true" % self.pad)
         self.excused = self.w.clock
 
     def slow(self):
@@ -311,6 +352,8 @@ class Player:
     def up(self):
         for name in KEYS + ("Shift", "Up", "F", "X"):
             self.g.key(name, 0, 20, self.point, self.off)
+        for name in self.on_pad:
+            self.move(name, 0)
 
     def rest(self):
         """Whatever has happened: with all keys up, everything is as if the mod weren't there. And then it works."""
@@ -342,11 +385,12 @@ class Player:
         g, w = self.g, self.w
         o = {k: g.lua.eval("ui_mcm.get('hall_keys/main/%s')" % k) for k in ("walk_on", "lean_on", "crouch_on", "jump_on", "full", "walk_until", "walk_slowest", "lean_least", "crouch_full", "jump_ms", "keys")}
         self.pass_time(2100)                                # it may still have to be found
-        for name in KEYS:
-            g.key(name, 1, 30, self.point, self.off)
+        for name in self.on_pad or KEYS:
+            self.move(name, 1, 30, self.off)
             self.pass_time(500)
-            g.key(name, 0, 30, self.point, self.off)
+            self.move(name, 0, 30, self.off)
             self.pass_time(1300 if name == "Space" else 400)
+        has_depth = {**self.where, **self.on_pad}
         if g.has("CROUCH") or g.has("LEAN"):                # keys that only the game knows, and they toggle
             return
         full = max(o["full"] / 100, 0.2)
@@ -360,38 +404,40 @@ class Player:
                 self.fail("then " + what, value, goal, o)
 
         speed = self.own("speed")
-        if o["walk_on"] and self.where["W"]:
-            g.key("W", 0.3, 40, self.point, 0.04)
+        if o["walk_on"] and has_depth["W"]:
+            self.move("W", 0.3, 40)
             self.pass_time(100)
-            if w.letters[17]:
+            if g.lua.eval("key_state(17)") == 1:
                 self.pass_time(500)
                 walk = speed * (o["walk_slowest"] + (100 - o["walk_slowest"]) * share(0.3, until)) / 100
                 like("a light press walks", g.speed, walk if not self.own("toggle.g_walk_toggle") else g.speed)
-            g.key("W", 1, 40, self.point, 0.04)
+            elif self.device != "types":
+                self.fail("then it walks", o)
+            self.move("W", 1, 40)
             self.pass_time(500)
             like("a full press runs", g.speed, speed * 2.41)
-            g.key("W", 0, 40)
+            self.move("W", 0, 40)
             self.pass_time(300)
-        if self.where["Q"] and not self.own("toggle.g_lookout_toggle"):
-            g.key("Q", 0.55, 40, self.point, 0.04)
+        if has_depth["Q"] and not self.own("toggle.g_lookout_toggle"):
+            self.move("Q", 0.55, 40)
             self.pass_time(500)
             like("it leans", g.tilt, -45 * ((o["lean_least"] + (100 - o["lean_least"]) * share(0.55, full)) / 100 if o["lean_on"] else 1))
-            g.key("Q", 0, 40)
+            self.move("Q", 0, 40)
             self.pass_time(300)
-        if self.where["Ctrl"] and o["crouch_on"]:
-            g.key("Ctrl", 0.55, 40, self.point, 0.04)
+        if has_depth["Ctrl"] and o["crouch_on"]:
+            self.move("Ctrl", 0.55, 40)
             self.pass_time(500)
             r = share(0.55, full)
             like("it crouches", g.eyes, STAND - r * (STAND - CROUCH) - r * o["crouch_full"] / 100)
-            g.key("Ctrl", 0, 40)
+            self.move("Ctrl", 0, 40)
             self.pass_time(500)
             like("it stands up", g.eyes, STAND)
-        if self.where["Space"] and o["jump_on"]:
-            g.key("Space", 1, 40, self.point, 0.04)
+        if has_depth["Space"] and o["jump_on"]:
+            self.move("Space", 1, 40)
             self.pass_time(400)
             if w.y or g.eyes > STAND - 0.09:
                 self.fail("then it winds up", w.y, g.eyes)
-            g.key("Space", 0, 30)
+            self.move("Space", 0, 30)
             n = len(w.trace)
             self.pass_time(1500)
             top, own = max(f["y"] for f in g.frames(n)), self.own("jump") ** 2 / 2 / 19.62
@@ -400,17 +446,21 @@ class Player:
             if not own * (0.25 + 0.75 * min(1, (seen - rate) / (2 * rate))) * 0.97 <= top <= own * 1.03:
                 self.fail("then it jumps", top, own, o)
         if o["keys"]:
-            if above(g) and not above(g).startswith("move ") and all(self.where.values()):
+            if above(g) and not above(g).startswith("move ") and self.all_there():
                 self.fail("a line above the keys", above(g))
             if any(k["at"] or k["lit"] for k in keys(g).values()):
                 self.fail("the keys on the screen", keys(g))
+
+    def all_there(self):
+        """Nothing is missing: every key is on the keyboard's controller. A controller has no keys to miss."""
+        return self.device == "stick" or all(self.where.values())
 
     def notices(self):
         """What the picture says about the keyboard has to be true."""
         g = self.g
         if self.lost():                                     # held through a change of windows, for as long as it stays down
             self.excused = self.w.clock
-        if not g.lua.eval("ui_mcm.get('hall_keys/main/keys')") or not all(self.where.values()) or self.w.clock - self.excused < 8000 or self.w.menu:
+        if not g.lua.eval("ui_mcm.get('hall_keys/main/keys')") or not self.all_there() or self.w.clock - self.excused < 8000 or self.w.menu:
             return
         said, s = above(g), strings()
         if said and not said.startswith("move "):

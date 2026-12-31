@@ -16,6 +16,7 @@ W = {
     work = 0.2,                                             -- so much of a frame has passed when the keys have their turn, after the player's update
     keys_first = false,                                     -- they have it before that, as with mt_schedulerRT 1 in the Modded Exes
     paused = false, main_menu = nil, vehicle = false, car = "",     -- car: what the car hears of the keys
+    get_in = false,                                         -- true: the player does, as by the use key, right after the keys' next turn
     toggle = { g_crouch_toggle = true, g_sprint_toggle = true, g_walk_toggle = false, g_lookout_toggle = false },
     wish = 0, real = 0,                                     -- mstate_wishful, mstate_real
     walk_accel = 11.5, run = 2.41, run_back = 1.33, walk_back = 0.61, crouch = 0.45, climb = 0.5, sprint = 2.08, sprint_strafe = 0.8,
@@ -28,6 +29,8 @@ W = {
     blocks = {},                                            -- what the level has besides ground and ceiling
     ini = {}, options = {}, log = {}, console = {}, trace = {}, screen = nil, input_off = false, menu = false, events = {},
     keys = {}, letters = {}, pads = {}, pad_log = {}, lag = 0, analog = true, no_xinput = false, reads = 0,
+    types = true,                                           -- false: a key that is on the controller sends no letter, as on some keyboards
+    calls = {},                                             -- what scripts have asked for in every frame: { condition, action }
 }
 
 ---------------------------------------------------------------- the player, as CActor moves them
@@ -315,6 +318,14 @@ local function controller()
     return { lt = math.floor(d("lt") * 255), rt = math.floor(d("rt") * 255), lx = lx, ly = ly, rx = rx, ry = ry }
 end
 
+-- A gamepad's stick, "l" or "r": pushed this way, in degrees clockwise from straight ahead, and this far, 0 to 1. The other
+-- controls of pad n stay as they are.
+function W.push(degrees, far, stick, n)
+    local pad, a = W.pads[n or 1], math.rad(degrees)
+    local function int(v) return math.max(-32767, math.min(32767, math.floor(v * far * 32767 + 0.5))) end
+    pad[(stick or "l") .. "x"], pad[(stick or "l") .. "y"] = int(math.sin(a)), int(math.cos(a))
+end
+
 local function pass(ms)                                     -- the player's fingers don't wait for the game
     W.clock = W.clock + ms
     for _, k in pairs(W.keys) do
@@ -330,7 +341,7 @@ local function input()                                      -- CInput: what has 
     W.letters = {}
     for name, k in pairs(W.keys) do
         if k.at < k.off then k.lost = nil end
-        local letter = not k.lost and k.at >= (k.letter and k.off or k.point)
+        local letter = not k.lost and (W.types or not W.where[name]) and k.at >= (k.letter and k.off or k.point)
         if letter ~= k.letter then changed[#changed + 1] = KEYS[name] end
         k.letter = letter
         if letter then
@@ -362,10 +373,23 @@ local function input()                                      -- CInput: what has 
     for _, dik in ipairs(down) do hold(dik) end
 end
 
--- In every frame of the engine the time goes on, then the player is updated, and the keys come last (IGame_Persistent,
--- which updates the player, is before CInput in seqFrame). So the keys have the time of the update before them, not of
--- the one after them. A frame here goes from one update to the next. A pause ends among the keys too: those that are down
--- are heard of once more after its end, and only then there is an update.
+-- level.add_call: the condition is asked in every frame, in a pause too, and once it is true the action follows, and that is
+-- all. The game's menu takes the level out of the frame (CLevel::OnFrame, CPHCommander::update).
+local function calls()
+    if W.main_menu == "open" then return end
+    local going = {}
+    for _, c in ipairs(W.calls) do
+        local done = c[1]()
+        assert(type(done) == "boolean", "not a condition")
+        if done then c[2]() else going[#going + 1] = c end
+    end
+    W.calls = going
+end
+
+-- In every frame of the engine the time goes on, then the player is updated, then the keys come, and the level's own calls
+-- are last (IGame_Persistent, which updates the player, is before CInput in seqFrame, and CLevel after it). So the keys
+-- have the time of the update before them, not of the one after them. A frame here goes from one update to the next. A pause
+-- ends among the keys too: those that are down are heard of once more after its end, and only then there is an update.
 -- With keys_first the player is updated on another thread, after the keys and with their time.
 function W.frame()
     local ends = W.clock + W.dt
@@ -373,6 +397,8 @@ function W.frame()
     if W.keys_first and not W.halted then W.now = W.now + W.dt end
     pass(W.dt * W.work)
     input()
+    if W.get_in then W.get_in, W.vehicle = false, true end
+    calls()
     pass(W.dt * (1 - W.work))
     W.clock, W.halted = ends, W.stopped()
     if W.halted then return end
@@ -454,6 +480,7 @@ level = {
     press_action = function(dik) press(dik) end,
     hold_action = function(dik) hold(dik) end,
     release_action = function(dik) release(dik) end,
+    add_call = function(condition, action) W.calls[#W.calls + 1] = { condition, action } end,
 }
 function GetEvent(name) return W.events[name] end
 local function vec(x, y, z)
@@ -628,7 +655,7 @@ ui_mcm = { get = function(path)
     if v == nil then return W.defs[path] end
     return v
 end, get_mod_key = function(n)                              -- 0: neither Shift nor Ctrl nor Alt is down
-    local shift, ctrl, alt = W.letters[42], W.letters[29], W.letters[56]
+    local shift, ctrl, alt = key_state(42) == 1, key_state(29) == 1, key_state(56) == 1
     if n == 0 then return not (shift or ctrl or alt) end
     return ({ shift, ctrl, alt })[n] == true
 end }

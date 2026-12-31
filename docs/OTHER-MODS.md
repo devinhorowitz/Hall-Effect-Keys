@@ -12,7 +12,7 @@ The letters move the player, as always. While a key with a depth is down, the mo
 | walking speed, `set_actor_walk_accel` | from the key's events until the next `actor_on_update`, frame by frame | the value that was there. Another mod can set a new one whenever it likes. At 0 the mod keeps out of it: someone has stopped the player |
 | lean, `set_actor_lookout_coef` | from the press of a lean key until the player is upright again | as it was before the press |
 | eye height, `set_actor_box_y_offset`, only for box 3 | while the crouch key is down or the jump key winds up | boxes 0 to 2 are the game's own and never change |
-| `g_crouch_toggle` | off from the crouch key's events until the next `actor_on_update`, frame by frame | the player's own setting, in the game's menu too |
+| `g_crouch_toggle` | off from the crouch key's events until the next `actor_on_update`, frame by frame | the player's own setting, in the game's menu too, and when any other key is pressed |
 | jump speed, `set_actor_jump_speed` | for the one jump out of a wind-up | as it was |
 | how far steps are heard, `set_sound_ai_range` for `snd_type.monster_step` | from one light step of the player until the next `actor_on_update` | what another mod has set with it, or nothing |
 
@@ -24,9 +24,14 @@ And it presses keys, with `level.press_action`, `hold_action` and `release_actio
   for a second press.
 - With the wind-up on, there are two presses of the **jump key**: the finger's, which is let go of at once, and the
   one that jumps.
+- If the player has a **keyboard that sends no letters**, or a **controller**, and has said so in the options, the mod
+  presses the keys that have a depth: with a press, a hold in every frame, and a release. They come right after the
+  keyboard's own, in a `level.add_call`, so everything in the table above is the same for them.
 
 `key_state(dik)` is 1 only for a key under a finger. That is how this mod tells a finger from a script, and it leaves a key
-that a script holds to the game.
+that a script holds to the game. The engine doesn't know that a finger is on the keys of that last point. So with the first
+of them the mod puts a function of its own into `_G.key_state`, which gives 1 for these and asks the engine's for all
+others. A script that has kept the engine's in a local since before that doesn't see them.
 
 Beside DLAC and Dynamic Leans And Crouch, leaning and crouching are left to them. A mod that has its own stances on
 the crouch or the jump key wants the same key for something else: turn off **Height follows the key** or **Wind up

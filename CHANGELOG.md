@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0 — in development
+
+Not tried in the game yet, on a keyboard or a controller.
+
+- **For keyboards that stop typing** while they act as a controller: choose **Keyboard that doesn't type** under **Device**
+  in the options, and the mod presses the game's keys for you. Until now such a keyboard only filled the keys on the screen.
+- **For controllers:** with **Controller** chosen there, the left stick walks you, faster the further you push it. It needs
+  something that turns your buttons into keys, such as Steam Input. The [README](README.md#playing-with-a-controller) shows
+  how to set that up.
+- **The line above the keys** says it when the game sees no Xbox controller at all, and where to choose your device when a
+  depth comes without its key press.
+- Fixed: if you held the crouch key while you got into a car or to a mounted gun, you were still crouched when you left it.
+- Fixed: pressing the crouch key and the inventory key at the same moment could turn your crouch toggle off for good, with
+  the backpack animation that GAMMA has.
+
 ## 0.3.0 — 2026-12-30
 
 Tried in GAMMA on a Keychron Q6 HE: crouching and the wind-up jump follow their keys. Then a script played the keys'

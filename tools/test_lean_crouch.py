@@ -8,10 +8,15 @@ from pretend_game import CONFIG, CORE, CROUCH, LOW, READER, SCRIPTS, STAND, WALK
 F, X = SCRIPTS[CORE], SCRIPTS[READER]
 MUTANTS = {
     "always a full lean": (F, "max(by_head(part), s.lean_least + (1 - s.lean_least) * ramp(d, START, s.full))", "1"),
-    "off for good in the menu": (F, "local function on_menu()\n    toggle_back()\n", "local function on_menu()\n"),
+    "off for good in the menu": (F, "local function on_menu()\n    toggle_back_early()\n", "local function on_menu()\n"),
     "a press in a pause counts": (F, "    if not_for_player() then return end\n    if action == key_bindings.kCROUCH then", "    if action == key_bindings.kCROUCH then"),
     "a pause is none": (F, "return riding or device():is_paused()", "return riding"),
     "the car's keys are the player's": (F, "return riding or device():is_paused()", "return device():is_paused()"),
+    "a crouch goes on after the car": (F, "    if riding then\n        toggle_back_early()", "    if riding then\n        toggle_back()"),
+    "and never ends": (F, "    if duck.held_over and not riding then stroke(toggle_off) end ", ""),
+    "the toggle stays off after it": (F, "        if duck.toggle then duck.held_over = nil end\n", ""),
+    "another mod notes down the wrong toggle": (F, "    if ours ~= frame then toggle_back_early() end\n", ""),
+    "options make it a toggled crouch": (F, "local LET_GO = { toggle_back_early,", "local LET_GO = { toggle_back,"),
     "leans on in the car": (F, "    elseif not was_riding then\n        let_go(actor)\n", ""),
     "a lean ends as a light one": (F, "local d = deepest(tilt, depths[part], now)", "local d = depths[part]"),
     "the lean stays changed": (F, "and not has(state, LOOKOUT) then straighten(actor) end", "and false then straighten(actor) end"),
@@ -24,11 +29,11 @@ MUTANTS = {
     "low crouch lifted": (F, "if not duck.follow or has(state, WALK) and (walk.own == frame or get_console_cmd(1, \"g_walk_toggle\")) then", "if not duck.follow then"),
     "low crouch by toggle lifted": (F, "(walk.own == frame or get_console_cmd(1, \"g_walk_toggle\"))", "walk.own == frame"),
     "tired is no low crouch": (F, "has(state, WALK) and (walk.own == frame or get_console_cmd(1, \"g_walk_toggle\"))", "has(state, WALK)"),
-    "the toggle stays off": (F, "    toggle_back()\n    restore_speed(actor)\n    if walk.frame", "    restore_speed(actor)\n    if walk.frame"),
+    "the toggle stays off": (F, "        toggle_back()\n    end\n    restore_speed(actor)\n", "    end\n    restore_speed(actor)\n"),
     "a script lets go for the finger": (F, "    if key_state and key_state(dik) == 1 then return end\n    local toggle", "    local toggle"),
-    "off for good in death": (F, "    RegisterScriptCallback(\"actor_on_before_death\", guarded(toggle_back))       -- there are no updates after it\n", ""),
+    "off for good in death": (F, "local function on_death()\n    drop_strokes()\n    toggle_back()\n", "local function on_death()\n    drop_strokes()\n"),
     "goes on after death": (F, "not (s and db.actor and db.actor:alive())", "not s"),
-    "off for good on leaving": (F, "    s = nil\n    toggle_back()\n", "    s = nil\n"),
+    "off for good on leaving": (F, "    s = nil\n    drop_strokes()\n    toggle_back()\n", "    s = nil\n    drop_strokes()\n"),
     "still a toggle on the way down": (F, "    elseif follows(dik, now) then\n        toggle_off()\n    end", "    end"),
     "still a toggle while held": (F, "        duck.frame, duck.scripted = frame, nil\n        toggle_off()\n", "        duck.frame, duck.scripted = frame, nil\n"),
     "nobody hears it end": (F, "    later(level.press_action, dik)\n    later(toggle_back, dik)\n", "    later(toggle_back, dik)\n"),
@@ -201,6 +206,12 @@ def in_a_car():
         g.do("W.vehicle = false").run(400)
         at_height("stands after getting out", g, STAND)
         at_height("and the key works", g.key("Ctrl", 0.5).run(400), crouch_eyes(0.5))
+        # the use key gets the player in while the crouch key is down
+        g.do("W.get_in = true").run(200).key("Ctrl", 0).run(300).do("W.vehicle = false").run(400)
+        at_height("stands after getting in crouched", g, STAND)
+        check("and the toggle is as it was", not g.has("CROUCH") and g.w.toggle.g_crouch_toggle is ("true" in toggle), g.w.real)
+        if "true" in toggle:
+            at_height("which works, for a script that presses the key", g.do("level.press_action(29) level.release_action(29)").run(400), CROUCH)
 
 
 # Three kinds of mods that watch the crouch key, the way they do it
@@ -218,6 +229,28 @@ WATCHERS = """
             if not get_console_cmd(1, "g_crouch_toggle") then say("up") end
         end)
     end"""
+
+
+# FDDA's backpack animation, the way it does it: with a key it notes the toggle and turns it on, and puts it back later
+BACKPACK = """
+    function on_game_start()
+        RegisterScriptCallback("on_key_press", function(dik)
+            if dik ~= 33 then return end
+            local own = get_console_cmd(1, "g_crouch_toggle")
+            exec_console_cmd("g_crouch_toggle on")
+            back = function() exec_console_cmd("g_crouch_toggle " .. (own and "on" or "off")) end
+        end)
+    end"""
+
+
+def another_mod_changes_the_setting():
+    """One that notes it down when a key is pressed, however close to the crouch key's, notes the player's own."""
+    for toggle in TOGGLES:
+        for name in ("a_backpack", "backpack"):
+            for when in range(0, 90, 6):
+                g = Game(setup=toggle, scripts={name: BACKPACK}).key("Ctrl", 0.6, 30).run(when).key("F", 1, 1).run(300).key("F", 0, 1).run(100).do(name + ".back()").run(100)
+                g.key("Ctrl", 0, 30).run(when).key("F", 1, 1).run(300).do(name + ".back()").run(300)
+                check("%s, %s, %d ms after the crouch key" % (toggle, name, when), g.w.toggle.g_crouch_toggle is ("true" in toggle))
 
 
 def other_mods_hear_it():
@@ -385,6 +418,10 @@ def options_change():
     at_height("off", g.key("Ctrl", 1).run(100).key("Ctrl", 0).run(500), CROUCH)
     g = Game(setup=TOGGLES[1]).key("Ctrl", 0.3).run(300).do("W.options['hall_keys/main/crouch_on'] = false W.send('on_option_change')").run(200)
     near("off while it is held: the game's own height", g.eyes, CROUCH, 0.001)
+    for toggle in TOGGLES:                                      # another mod's options, amid the last of the keys' turns before this one comes up
+        g = Game(setup=toggle).key("Ctrl", 1).run(300).do("level.hold_action(29) W.send('on_option_change')").key("Ctrl", 0, 1).run(300)
+        at_height("stands", g, STAND)
+        check("as set", not g.has("CROUCH") and g.w.toggle.g_crouch_toggle is ("true" in toggle), g.w.real)
 
 
 def without_the_config():
@@ -416,7 +453,7 @@ def an_error_stays_here():
 
 
 TESTS = [lean_follows, letting_go_of_a_lean, toggled_lean, from_side_to_side, two_keys_on_one_axis, another_mods_lean, crouch_follows, one_movement,
-         the_players_setting, in_a_pause, in_a_car, other_mods_hear_it, an_error_of_another_mod, a_tap_within_a_frame, a_script_crouches, a_script_lets_go, no_dip_on_the_way_down, the_games_own_crouch, the_depth_goes_away,
+         the_players_setting, in_a_pause, in_a_car, another_mod_changes_the_setting, other_mods_hear_it, an_error_of_another_mod, a_tap_within_a_frame, a_script_crouches, a_script_lets_go, no_dip_on_the_way_down, the_games_own_crouch, the_depth_goes_away,
          low_ceiling, no_room_to_stand, low_crouch, tired_crouch, crouch_from_a_jump, other_heights, options_change, without_the_config,
          beside_other_mods, an_error_stays_here]
 

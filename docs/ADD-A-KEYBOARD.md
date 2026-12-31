@@ -3,13 +3,14 @@
 The mod gets the depth of the keys from **readers**. A reader is one script file that knows one way of
 reading a keyboard. The first one,
 [`hall_keys_xinput_mcm.script`](../gamedata/scripts/hall_keys_xinput_mcm.script), reads keyboards that
-act as an Xbox controller while they still type.
+act as an Xbox controller, and controllers.
 
 ## Your keyboard may work already
 
 Open [`key-check.html`](../key-check.html) in Chrome or Edge and follow it. If letters and depth arrive
 together, no new reader is needed: set the keyboard up as the
-[README](../README.md#setting-up-the-keyboard) says.
+[README](../README.md#setting-up-the-keyboard) says. Nor is it if only the depth arrives:
+[choose that in the options](../README.md#if-your-keyboard-stops-typing).
 Then [send a keyboard report](https://github.com/devinhorowitz/Hall-Effect-Keys/issues/new?template=keyboard.yml),
 so others can find it on the list.
 
@@ -53,8 +54,7 @@ before its letter then, so leave it for the next time to find out whose it is. A
 is in neither. If something is pressed and the reader can't tell which key it is, it puts that depth into `depths.other`,
 so the keys on the screen don't say that a depth is missing.
 
-A reader never presses keys. The game moves because the letter is down; the depth only says how far. So
-the keyboard has to keep typing while it reports depth.
+A reader never presses keys. The game moves because the letter is down; the depth only says how far.
 
 If a reader has an error, one line goes to the game's log and the reader is left out until the next load.
 
@@ -63,6 +63,19 @@ gamepad counts as an Xbox controller, so pick a name that comes before `hall_key
 
 The game runs LuaJIT 2.0. A reader can call a Windows library through `ffi`; the Xbox reader shows how.
 Use only libraries that come with Windows or with the keyboard's own software: this mod ships no DLLs.
+
+## A keyboard that doesn't type
+
+If no letters come with the depths, set `reader.presses = true`. Then the mod presses the game's keys: each one when its
+depth reaches 0.1, until it is below 0.05. For the game and for other mods that is a key like any other. It changes this
+for the reader:
+
+- It has to know by itself which key is which: `held` and `fingers` are no help.
+- Of two keys that hide each other only the deeper can be down. Leave out the hidden one, or it stays pressed.
+- It is called in every frame.
+
+If it isn't a keyboard at all, set `reader.gamepad = true` too. Then a letter without a depth is nothing to complain about
+on the screen. Both can change while the game runs, for an option of yours.
 
 ## Options of its own
 

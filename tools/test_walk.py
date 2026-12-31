@@ -31,7 +31,7 @@ MUTANTS = {
     "low crouch by accident": (F, " and now >= duck.wait and", " and"),
     "low crouch with the key half down": (F, " and duck.held < frame - 1\n", "\n"),
     "low crouch when a script holds the key": (F, "if action == key_bindings.kCROUCH then duck.held", "if action == key_bindings.kCROUCH and by_hand(dik) then duck.held"),
-    "low crouch out of the game's menu": (F, "    toggle_back()\n    walk.light, walk.since = false, nil\n", "    toggle_back()\n"),
+    "low crouch out of the game's menu": (F, "    toggle_back_early()\n    walk.light, walk.since = false, nil\n", "    toggle_back_early()\n"),
     "walk key while crouched": (F, "and not crouched and now >= duck.wait and duck.held < frame - 1", ""),
     "dead key ignored": (F, "if walk.blind >= frame - 1 or ", "if "),
     "no depth is a full press": (F, "    return k.known\n", "    return depths[part] > 0\n"),

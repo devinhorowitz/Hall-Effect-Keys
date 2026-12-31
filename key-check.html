@@ -321,7 +321,7 @@ function judge() {
       : 'No game controller was seen. Turn on your keyboard\'s game controller mode, and the profile that uses it.');
   } else if (kinds.every(x => x === 'depth' || x === 'none')) {
     verdict = 'Only depth arrives. The letters stop.';
-    advice.push('Look for a setting that lets the keys type while they act as a controller. On a Keychron it is "Enable or disable keyboard keys".');
+    advice.push('Look for a setting that lets the keys type while they act as a controller. On a Keychron it is "Enable or disable keyboard keys". If yours has none, choose "Keyboard that doesn\'t type" under Device in the mod\'s options, from version 0.4.0 on.');
   } else {
     verdict = 'Almost: some keys are missing something.';
     if (list('letter')) advice.push('No depth from ' + list('letter') + ': put them on a stick or trigger too.');

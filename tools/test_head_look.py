@@ -105,12 +105,15 @@ OWN = 1.2                       # the game's own number for the lean; 1 unless s
 
 
 class Both(Game):
-    """name: of its main script. The game goes by the alphabet, so a name says who hears of things first."""
-    def __init__(self, version, name="head_look", setup="", options=None):
+    """name: of its main script. The game goes by the alphabet, so a name says who hears of things first.
+    types: False for a keyboard that sends no letters, so this mod presses the keys."""
+    def __init__(self, version, name="head_look", setup="", options=None, types=True):
         self.what, lean, compat = version
+        self.what += "" if types else ", keys pressed by this mod"
         self.name, self.knows = name, "function wish()" in lean
-        super().__init__(setup="W.look = %s W.where.Ctrl = 'rs_down' W.where.Space = 'rs_up' " % OWN + setup, options=options,
-                         scripts={"head_look_lean": lean, "head_look_compat": compat, name: MAIN})
+        more = {} if types else {"xinput/device": "silent", "xinput/crouch": "rs_down", "xinput/jump": "rs_up"}
+        super().__init__(setup="W.look, W.types = %s, %s W.where.Ctrl = 'rs_down' W.where.Space = 'rs_up' " % (OWN, str(types).lower()) + setup,
+                         options={**more, **(options or {})}, scripts={"head_look_lean": lean, "head_look_compat": compat, name: MAIN})
 
     def head(self, degrees):
         return self.do("%s.tilt = %s" % (self.name, degrees))
@@ -129,10 +132,11 @@ def by_finger(depth):
     return 45 * OWN * (0.15 + 0.85 * min(1, max(0, (depth - 0.1) / 0.75)))
 
 
-def games(**more):
+def games(kinds=(True, False), **more):
     for version in VERSIONS:
         for name in ("a_head_look", "head_look"):               # before this mod, and after it
-            yield Both(version, name, **more)
+            for types in kinds:
+                yield Both(version, name, types=types, **more)
 
 
 def another_key():
@@ -247,7 +251,7 @@ def what_a_key_lacks():
     for g in games():
         g.head(-40).run(1000).do("W.input_off = true").run(1500)
         check("%s: the game takes no keys, as in some scenes" % g.what, above(g) == "", above(g))
-    for g in games(setup="W.zoom, W.analog = true, false "):    # aiming, because no lean begins in a run
+    for g in games((True,), setup="W.zoom, W.analog = true, false "):   # aiming, because no lean begins in a run
         g.head(-40).run(1000).key("W", 1).run(1500)
         check("%s: a key without a depth, beside it" % g.what, g.has("LEAN") and above(g) == strings()["st_hall_keys_no_depth"] % "W", above(g))
 

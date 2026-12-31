@@ -136,8 +136,9 @@ end
 -- one of them for a while. Of two keys on one stick only the deeper has a depth, so while any key has one,
 -- none is said to lack it. Nor is one said to lack its letter while another is down: until the mod has found out
 -- which key is on which control, the depth may be that one's. And the game doesn't take every letter: what counts
--- is what the keyboard sends.
-local function look_for_lacks(depths, down, frame, s)
+-- is what the keyboard sends. Where the mod presses the keys, no letter is missing; and a controller has none, so those
+-- there are come from somewhere else, and have no depth.
+local function look_for_lacks(depths, down, frame, s, reader)
     local now, deep, typed = time_global(), depths.other > 0, false
     for part, dik in pairs(diks) do
         deep, typed = deep or depths[part] > 0, typed or down[part] == frame or key_state and key_state(dik) == 1
@@ -145,9 +146,9 @@ local function look_for_lacks(depths, down, frame, s)
     for part, k in pairs(keys) do
         local on, what = down[part] == frame, nil
         k.had = on and (k.had or depths[part] > 0)
-        if on and not (k.had or deep or key_state and key_state(diks[part]) == 0) then
+        if on and not (k.had or deep or reader.gamepad or key_state and key_state(diks[part]) == 0) then
             what = "st_hall_keys_no_depth"
-        elseif depths[part] >= s.full and not typed then
+        elseif depths[part] >= s.full and not (typed or reader.presses) then
             what = "st_hall_keys_no_letter"
         end
         if what ~= k.lacks then k.lacks, k.since = what, now end
@@ -165,9 +166,9 @@ function hide()
 end
 
 -- depths: part -> 0 to 1; down: part -> the last frame in which the game had the letter; goes: in m/s;
--- found: is there a keyboard; values: a line of text, or nil; own: the keyboard's own depths, because Head Look puts the
--- lean of the head into the first ones
-function draw(depths, down, frame, goes, s, found, values, own)
+-- reader: of the keyboard, or nil if there is none; values: a line of text, or nil; own: the keyboard's own depths, because
+-- Head Look puts the lean of the head into the first ones
+function draw(depths, down, frame, goes, s, reader, values, own)
     local screen = device()
     if panel and (screen.width ~= width or screen.height ~= height) then hide() end
     if not panel then build(s) end
@@ -198,7 +199,7 @@ function draw(depths, down, frame, goes, s, found, values, own)
         said = now
         speed(string.format(game.translate_string("st_hall_keys_speed"), now))
     end
-    local line = not found and game.translate_string("st_hall_keys_none") or look_for_lacks(own or depths, down, frame, s) or values or ""
+    local line = not reader and game.translate_string("st_hall_keys_none") or look_for_lacks(own or depths, down, frame, s, reader) or values or ""
     if line ~= noted then
         noted = line
         note(line)

@@ -149,8 +149,11 @@ def any_setting_is_safe():
                     options[page + "/" + row["id"]] = r.choice([row["min"], row["max"], r.randint(row["min"], row["max"])])
                 elif row["type"] == "check":
                     options[page + "/" + row["id"]] = r.random() < 0.8
-        toggle = r.random() < 0.5
-        g = Game(options=options, setup="W.toggle.g_crouch_toggle = %s W.where.Space = 'rs_up' W.where.Ctrl = '%s'" % (str(toggle).lower(), r.choice(["lt", "rs_down"])))
+        toggle, crouch = r.random() < 0.5, r.choice(["lt", "rs_down"])
+        types = n % 3 != 2                                  # else it sends no letters, and the mod presses the keys
+        if not types:
+            options.update({"xinput/device": "silent", "xinput/crouch": crouch, "xinput/jump": "rs_up"})
+        g = Game(options=options, setup="W.types, W.toggle.g_crouch_toggle = %s, %s W.where.Space = 'rs_up' W.where.Ctrl = '%s'" % (str(types).lower(), str(toggle).lower(), crouch))
         if options["main/crouch_on"]:                       # once alone: Space may hide it on their axis, and as long as it shows no depth it is the game's
             g.key("Ctrl", 1).run(300).key("Ctrl", 0).run(300)
         for _ in range(40):
