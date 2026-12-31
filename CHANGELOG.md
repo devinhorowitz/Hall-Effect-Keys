@@ -13,7 +13,7 @@ Not tried in the game yet, on a keyboard or a controller.
   depth comes without its key press.
 - Fixed: if you held the crouch key while you got into a car or to a mounted gun, you were still crouched when you left it.
 - Fixed: pressing the crouch key and the inventory key at the same moment could turn your crouch toggle off for good, with
-  the backpack animation that GAMMA has.
+  FDDA's own backpack animation. GAMMA has FDDA Redone in its place, which leaves the toggle alone there.
 
 ## 0.3.0 — 2026-12-30
 

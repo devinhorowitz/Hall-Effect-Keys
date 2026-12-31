@@ -13,6 +13,7 @@ local function without(m, f) return band(m, bnot(f)) end
 
 W = {
     now = 5000, clock = 0, dt = 17, started = false,        -- now: the game's time, which stands still in a pause; clock: the player's
+    async = 0,                                              -- the game's as well, but at any moment, not only once a frame
     work = 0.2,                                             -- so much of a frame has passed when the keys have their turn, after the player's update
     keys_first = false,                                     -- they have it before that, as with mt_schedulerRT 1 in the Modded Exes
     paused = false, main_menu = nil, vehicle = false, car = "",     -- car: what the car hears of the keys
@@ -328,6 +329,7 @@ end
 
 local function pass(ms)                                     -- the player's fingers don't wait for the game
     W.clock = W.clock + ms
+    if not W.halted then W.async = W.async + ms end
     for _, k in pairs(W.keys) do
         local step = k.rate * ms
         k.at = math.abs(k.goal - k.at) <= step and k.goal or k.at + (k.goal > k.at and step or -step)
@@ -429,7 +431,7 @@ package.loaded.ffi = {
 }
 
 function time_global() return W.now end
-function time_global_async() return math.floor(W.clock) end     -- the time at this very moment, on a clock of its own
+function time_global_async() return math.floor(W.async) end
 function bit_and(a, b) return band(a, b) end
 function printf(fmt, ...)
     local args, i = { ... }, 0
