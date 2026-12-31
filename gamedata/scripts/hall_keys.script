@@ -427,7 +427,7 @@ end
 -- up; letting go slowly only stands up. The press still reaches everyone, because other mods act on it:
 -- just the game's own jump is taken back before it has moved the player.
 
-local leap = { dip = 0 }        -- dik: the key that winds up
+local leap = { dip = 0 }        -- dik: the key that winds up; plain: one that did, but has no depth
 local pace = { x = 0, z = 0, at = -1000 }       -- how fast the player really goes, in m/s
 
 -- Ledge Grabbing, by demonized, climbs with the same key. From the ground it does when the key goes down
@@ -505,7 +505,10 @@ local function jump_pressed(actor, dik, now)
     wind_down()
     local state = level.actor_moving_state()
     leap.air = nil
-    if not has_depth(dik, "jump", now) or axr_main.weapon_is_zoomed then return end
+    -- A reader may find out whose a depth is only when the key is well on its way. So a first press winds up on trust, and
+    -- wind() soon sees whether it has a depth.
+    local may = has_depth(dik, "jump", now) or reader and leap.plain ~= dik
+    if not may or axr_main.weapon_is_zoomed then return end
     if has(state, JUMP + FALL) then
         leap.air = dik
     elseif not busy(state) and not ledge(actor, dik) then
@@ -538,7 +541,7 @@ local function wind(actor, now, letter)
     end
     leap.last, leap.time = d, moment
     if not leap.seen and (not letter or moment - leap.began > LATE_MS) then
-        height, keys[leap.dik] = 1, nil                                 -- no depth came with this press: the game's own jump
+        height, leap.plain, keys[leap.dik] = 1, leap.dik, nil           -- no depth came: the game's own jump, and at once from now on
     end
     if not height then
         if d == 0 and not letter then wind_down() end

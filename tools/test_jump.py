@@ -159,6 +159,30 @@ def a_quick_tap():
     near("within a frame", top(g, n), own, 0.03)
 
 
+def the_first_press_of_all():
+    """The mod finds out which control the jump key is on while it is pressed for the first time, and only a depth of more
+    than a tenth can tell. A letter that comes before that, or before any depth, winds up like any other, and is a jump."""
+    own = the_games_own()
+    for where, point, ms, late in itertools.product(("rs_up", "rt", "lt"), (0.01, 0.05, 0.1, 0.12, 0.5), (60, 300), (0, 0.3, 0.6, 0.9)):
+        g = Game(setup="W.where.Space = '%s'" % where, options=ON)
+        n = len(g.w.trace)
+        space(g, 1, ms, point, point / 2)
+        g.w["keys"].Space.at = -late * g.w.dt / ms              # so much of a frame passes before the finger moves
+        what = "on %s, letter at %s, down in %d ms, %s of a frame late" % (where, point, ms, late)
+        at_height(what, g.run(ms + 200), eyes(1))
+        check(what + ": no jump by itself", top(g, n) == 0)
+        space(g, 0, 40, point, point / 2).run(1500)
+        near(what + ": as high as any", top(g, n), own, 0.03)
+    # beside a finger that lies on another key, one that has no letter yet
+    g = game().key("W", 1).run(400).key("W", 0).run(400).key("W", 0.3, 60, 0.5, 0.45).run(600)
+    at_height("with a finger at rest on W", space(g, 1, 400, 0.12, 0.04).run(600), eyes(1))
+    # in the air, on the way down: it winds up on the ground
+    g = game("W.y = 1")
+    n = len(g.w.trace)
+    at_height("pressed in the air", space(g, 1, 200, 0.05, 0.02).run(1500), eyes(1))
+    check("still no jump by itself", top(g, n) <= 1, top(g, n))
+
+
 def the_letter_stays_down():
     """The jump is made at half of the depth. Its letter may end much later, or not at all: that is no second jump."""
     g = game()
@@ -172,19 +196,30 @@ def the_letter_stays_down():
 
 
 def without_depth():
-    """A jump key without depth is the game's, frame by frame, and so is one with depth while the option is off."""
-    def play(mod, setup, options=None):
-        g = Game(mod=mod, setup=setup, options=options)
-        for _ in range(3):
-            space(g, 1).run(250)
+    """A jump key without depth is the game's, frame by frame, and so is one with depth while the option is off. Only the
+    first press comes a little late, where there is a keyboard that could have shown its depth."""
+    def play(mod, setup, options=None, **more):
+        g = Game(mod=mod, setup=setup, options=options, **more)
+        presses = []
+        for held in (250, 250, 60, 2000):
+            n = len(g.w.trace)
+            space(g, 1).run(held)
             space(g, 0).run(900)
-        space(g, 1).run(2000)
-        return [(f["real"], f["y"], f["eye_goal"]) for f in g.frames()]
+            presses.append([(f["real"], f["y"], f["eye_goal"]) for f in g.frames(n)])
+        return presses
+
+    def in_the_air(frames):
+        return [y > 0 for _, y, _ in frames].index(True)
 
     own = play(False, "")
-    check("jumps", max(y for _, y, _ in own) > 1)
-    check("no depth", play(True, "", ON) == own)
+    check("jumps", max(y for _, y, _ in own[0]) > 1)
+    check("no keyboard to ask", play(True, "", ON, pads=()) == own)
     check("option off", play(True, ON_A_STICK) == own)
+    first, *others = play(True, "", ON)
+    check("no depth", others == own[1:])
+    check("the first press", 0 < in_the_air(first) - in_the_air(own[0]) < 180 / 17, in_the_air(first) - in_the_air(own[0]))
+    near("as high", max(y for _, y, _ in first), the_games_own(), 0.03)
+    check("and it looks no different", all(eye == STAND for _, _, eye in first), first)
 
 
 def the_depth_goes_away():
@@ -556,7 +591,7 @@ def few_looks():
 
 
 TESTS = [winds_up, let_go_suddenly, the_jump_comes_at_once, slower_is_lower, lighter_is_lower, any_frame_rate, every_look_counts, a_quick_tap,
-         the_letter_stays_down, without_depth, the_depth_goes_away, in_the_air, right_after_landing, as_always, ends_early, too_tired,
+         the_first_press_of_all, the_letter_stays_down, without_depth, the_depth_goes_away, in_the_air, right_after_landing, as_always, ends_early, too_tired,
          other_mods_speed, what_others_hear, a_script_jumps, a_low_ceiling, options_change, an_error_stays_here,
          a_pause, in_a_car, climbs_first, ledges_from_a_jump, nothing_to_climb, without_ledge_grabbing, few_looks]
 
@@ -585,7 +620,10 @@ MUTANTS = {
     "the jump key stays down": (F, "        later(level.release_action, leap.going)\n", ""),
     "waits for good": (F, " or now >= leap.give_up) then", ") then"),
     "waits for depth": (F, "    if not leap.seen and (not letter or moment - leap.began > LATE_MS) then", "    if false then"),
-    "late every time": (F, "        height, keys[leap.dik] = 1, nil ", "        height = 1 "),
+    "late every time": (F, "        height, leap.plain, keys[leap.dik] = 1, leap.dik, nil ", "        height, leap.plain = 1, leap.dik "),
+    "no trust in a first press": (F, " or reader and leap.plain ~= dik", ""),
+    "trust in every press": (F, " or reader and leap.plain ~= dik", " or reader"),
+    "trust without a keyboard": (F, " or reader and leap.plain ~= dik", " or leap.plain ~= dik"),
     "a letter that ends is up": (F, "        if d == 0 and not letter then wind_down() end", "        if not letter then wind_down() end"),
     "only while the letter is there": (F, "    read(now, \"jump\")\n    wind(actor, now, false)\nend", "    wind_down()\nend"),
     "crouched as well": (F, "return has(state, CROUCH + JUMP + CLIMB) or down.crouch == frame", "return has(state, JUMP + CLIMB)"),
@@ -594,7 +632,7 @@ MUTANTS = {
     "in a climb as well": (F, " or not actor_menu.is_hud_free() or GetEvent(\"actor_climbing\")", " or not actor_menu.is_hud_free()"),
     "on after a menu": (F, "    if by_hand(leap.dik) or busy(state) then return wind_down() end", "    if busy(state) then return wind_down() end"),
     "a menu at the last moment": (F, "    if busy(level.actor_moving_state()) then\n        wind_down()\n        return false\n    end\n", ""),
-    "aiming as well": (F, "    if not has_depth(dik, \"jump\", now) or axr_main.weapon_is_zoomed then return end\n", "    if not has_depth(dik, \"jump\", now) then return end\n"),
+    "aiming as well": (F, "    if not may or axr_main.weapon_is_zoomed then return end\n", "    if not may then return end\n"),
     "in the air as well": (F, "    if has(state, JUMP + FALL) then\n        leap.air = dik\n    elseif not busy(state)", "    if not has(state, CROUCH + CLIMB)"),
     "a press in the air is lost": (F, "        leap.air = dik\n", ""),
     "winds up at the top of a climb": (F, "if leap.air == dik and (GetEvent(\"actor_climbing\") or not has(state, JUMP + FALL)) then", "if leap.air == dik and not has(state, JUMP + FALL) and not GetEvent(\"actor_climbing\") then"),

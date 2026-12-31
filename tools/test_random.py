@@ -46,13 +46,22 @@ local function down(...)
     end
     return false
 end
--- Pressed beside a finger that rests too lightly for its letter, a jump key without a depth looks like that finger's key.
-local function spare_jump()
-    if W.bind.kJUMP[2] ~= 45 and W.where.Space then return false end
-    for _, k in pairs(W.keys) do
-        if k.at > 0 and not k.letter then return true end
+-- Of several keys that are pressed for the first time at once, the mod can take one for another until either is pressed alone;
+-- and a jump key without a depth for one that a finger rests on. Then the jump key has that other key's depth, and letting go
+-- of that one is a jump. So this goes by what the reader takes to be the jump key's depth.
+local jump_depth = 0
+for i = 1, 250 do
+    local name, reader = debug.getupvalue(hall_keys_xinput_mcm.on_game_start, i)
+    if name == "reader" then
+        local poll = reader.poll
+        function reader.poll(depths, ...)
+            local there = poll(depths, ...)
+            jump_depth = there and depths.jump or 0
+            return there
+        end
+        break
     end
-    return false
+    assert(name, "no reader to listen to")
 end
 local function look()
     if problems[1] then return end
@@ -73,7 +82,7 @@ local function look()
     end
     if next(W.ranges) and not W.stopped() then problem("a limit on steps that stays") end
     if moves and not W.stopped() and abs(W.step(0.25) - 30 * loud) > 1e-6 then problem("how far a step is heard", loud) end
-    if down("kJUMP") or W.keys.Space and W.keys.Space.at > 0 or W.air or W.vehicle or spare_jump() then space_at = W.now end
+    if down("kJUMP") or W.keys.Space and W.keys.Space.at > 0 or W.air or W.vehicle or jump_depth > 0 then space_at = W.now end
     if W.stopped() or W.vehicle then since = {} return end
     if down("kACCEL") then walk_at = W.now end
     local crouched, leans = band(W.real, 16) ~= 0, band(W.real, 24576) ~= 0

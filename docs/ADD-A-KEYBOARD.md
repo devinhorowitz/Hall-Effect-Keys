@@ -37,7 +37,7 @@ end
 What `poll` has to do:
 
 - Put how far each key is down into `depths`, from 0 (up) to 1 (all the way). Leave out a key whose depth
-  you never know: it then works as it does without the mod.
+  you never know: it then works as it does without the mod. (Only the first wind-up jump waits for a depth, for 0.15 s.)
 - If one key can hide another, as two keys on opposite sides of a stick do, give the hidden one minus the depth
   of the deeper. It then counts as it did before, but no deeper than that.
 - Return `true` if the keyboard is there, `false` if it isn't. After a `false` it is asked again two

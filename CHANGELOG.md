@@ -2,8 +2,10 @@
 
 ## 0.3.0 — in development
 
-Tried in GAMMA on a Keychron Q6 HE: crouching and the wind-up jump follow their keys. How loud and how far steps are
-heard comes from the game's code and files, and hasn't been checked in the game.
+Tried in GAMMA on a Keychron Q6 HE: crouching and the wind-up jump follow their keys. Then a script played the keys'
+depths in the game and measured what came of them. Speeds, lean angles, eye heights and jumps were as set, and slow
+steps reached a stalker from less far. How mutants hear them comes from the game's code and files. The fix for the first
+jump after a load hasn't been tried in the game yet.
 
 - **The slower, the quieter.** Until now a light press was as quiet as the walk key, however light it was. Now your
   steps are heard less far the slower you go, by stalkers and mutants, down to a crawl that hardly anyone notices. This
@@ -17,6 +19,7 @@ heard comes from the game's code and files, and hasn't been checked in the game.
 - **The mod finds your keys' controls more surely**, on any layout, and no longer looks for them again after you change
   an option.
 - **The wind-up jump comes a little sooner** after you let go, and a sudden one is always a whole jump.
+- Fixed: the first jump after a save loads could be the game's normal one, without the wind-up.
 - Fixed: in scenes where the game takes no keys, the line above the keys could say that one of them lacks its letter.
 - Fixed: a wind-up that you let go of in a pause or in the game's menu became a jump when you came back.
 - Fixed: while you held the crouch key, the game's menu found your crouch toggle turned off and could save it like that.

@@ -55,13 +55,13 @@ function, and what becomes of its answer. When the other mod first asks, the gam
 
 ### Who gets it
 
-"Read" means that the code was read and a stand-in is in the tests. How loud and how far steps are heard hasn't been
-checked in the game yet, with or without another mod.
+"Read" means that the code was read and a stand-in is in the tests, but that nobody has tried it in the game. How far
+steps are heard was measured in GAMMA, with a stalker as the listener. Mutants weren't tried.
 
 | | What it goes by |
 |---|---|
 | **Being seen**: the game, Stealth Overhaul (a part of GAMMA) and its variants | the player's real speed, which the engine hands them. Nothing to do here |
-| **Being heard**: the game's own steps, Modded Exes from 2026.12.19 on | each step carries as far as `loudness()` leaves of it. In GAMMA that is 30 m at most; the base game's steps carry 5 to 15 m, so there it begins to count further down |
+| **Being heard**: the game's own steps, Modded Exes from 2026.12.19 on | each step carries as far as `loudness()` leaves of it. In GAMMA that is 30 m at most; the base game's steps carry 5 to 15 m, so there it begins to count further down. The engine tells only creatures within that distance times the step's volume, and some 2 m more. In GAMMA that makes about 23 m for a run, 7 for a walk and 4 for a crouch |
 | the same with older Modded Exes | a script can't make a step quieter there, only silent. It is silent once no creature could hear one that quiet: in a crouch, below about 28 % of its speed |
 | **Extended MovementSFX** (a part of GAMMA) | steps, clothes and gear are softer in the player's own ears. Creatures don't hear what a script plays |
 | **Stealth Overhaul Reworked** | its noise radius shrinks with `loudness()`. Read |

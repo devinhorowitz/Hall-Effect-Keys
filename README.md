@@ -9,8 +9,8 @@ https://github.com/user-attachments/assets/e6ce910f-421c-4f2d-8d59-68cba8057c93
 **Version 0.2.0** is the newest release. Tried in GAMMA on a Keychron Q6 HE: walking, leaning, crouching and the
 wind-up jump work. Other keyboards haven't been tried yet, so please say how yours does.
 
-What is marked *0.3.0* is in the files here, but in no release yet. It has been played in GAMMA on the same keyboard.
-How loud and how far your steps are heard comes from the game's code and files, and hasn't been checked in the game.
+What is marked *0.3.0* is in the files here, but in no release yet. It has been played in GAMMA on the same keyboard, and
+measured there: slow steps reach a stalker from less far. How mutants hear them hasn't been tried.
 
 ## What it does
 
@@ -128,9 +128,9 @@ This is no stealth mod. It gives fine control to the game and to the mods that d
 
 - **Being seen** goes by your real speed, in the game and in Stealth Overhaul, which GAMMA has. So the slower you go, the
   longer it takes to spot you.
-- **Being heard** *(0.3.0)*: each step carries less far the slower you go, for stalkers and mutants. By the game's
-  files, most mutants in GAMMA hear a full walk from about 20 m and the lightest one from 10, a full crouch from 4 m and the
-  slowest crawl from less than 1. This takes the Modded Exes from 2026.12.19 on. With older ones, and GAMMA still comes
+- **Being heard** *(0.3.0)*: each step carries less far the slower you go, for stalkers and mutants. By the game's code
+  and files, most mutants in GAMMA hear a full walk from about 7 m and the lightest one from 5, a full crouch from 4 m and
+  the slowest crawl from less than 1. This takes the Modded Exes from 2026.12.19 on. With older ones, and GAMMA still comes
   with some from November, only a slow crawl is silent, and any other step is as loud as the game's walk, run or crouch.
 - **In your own ears** *(0.3.0)*, Extended MovementSFX, which GAMMA has, plays your steps and gear softer.
 - **[Stealth Overhaul Reworked](https://github.com/Alex-leon1594/Stealth_Overhaul_Reworked)** *(0.3.0)* has you heard
