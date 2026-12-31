@@ -12,7 +12,7 @@
     one; nothing in this file has to change for it.
 ]]
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 
 DEFAULTS = {                    -- the options page takes them from here
     full = 85,                  -- % of the way down that counts as all the way

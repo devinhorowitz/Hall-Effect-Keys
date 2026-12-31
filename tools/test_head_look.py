@@ -372,12 +372,22 @@ def on_the_screen():
         check("at rest", keys(g)["Q"]["at"] == 0 and not keys(g)["Q"]["lit"])
         if g.steps:                                             # and the one of a step, how far out the player stands
             for shift, key, other in ((10, "D", "A"), (-10, "A", "D")):
+                share = 0.85 * (10 - STEP_START) / (STEP_MOST - STEP_START)
                 for ms, walks in ((100, True), (1500, False)):
                     k = keys(g.body(shift).run(ms))
-                    near("a step shows as a press of its key", k[key]["at"], 0.85 * (10 - STEP_START) / (STEP_MOST - STEP_START), 0.011)
+                    near("a step shows as a press of its key", k[key]["at"], share, 0.011)
                     check("which is lit as long as they walk", k[key]["lit"] == walks and k[other]["at"] == 0 and not k[other]["lit"], k[key], k[other])
                     check("nothing is missing", above(g) == "", above(g))
-                g.body(0).run(1000).rest()
+                for finger, depth in ((key, 0.2), (key, 0.7), (other, 0.2), (other, 0.7)):
+                    k = keys(g.key(finger, depth).run(900))     # also one that is lighter than the step
+                    near("a finger on %s, beside a step to %s: its own depth" % (finger, key), k[finger]["at"], depth, 0.011)
+                    check("as a key that is down", k[finger]["lit"], k[finger])
+                    near("the other one is as before", k[other if finger == key else key]["at"], 0 if finger == key else share, 0.011)
+                    near("and so is this one after it", keys(g.key(finger, 0).run(900))[key]["at"], share, 0.011)
+                near("a finger that only lies there presses nothing", keys(g.key(key, 0.05).run(300))[key]["at"], share, 0.011)
+                near("nor on the other one", keys(g.key(key, 0).key(other, 0.05).run(300))[key]["at"], share, 0.011)
+                near("where it shows", keys(g)[other]["at"], 0.05, 0.011)
+                g.key(other, 0).body(0).run(1000).rest()
                 check("at rest again", keys(g)[key]["at"] == 0 and not keys(g)[key]["lit"])
 
 
@@ -403,7 +413,11 @@ MUTANTS = {
     "a light press is a run": (F, "        later(level.hold_action, walk.key)\n", ""),
     "wild wishes come true": (F, "wish == wish and max(0, min(1, part == \"lean_left\" and -wish or wish)) or 0", "part == \"lean_left\" and -wish or wish"),
     "the key that the head holds is under a finger": (F, "    if by_hand(dik) then\n        hand[key[1]] = frame\n        read(now, key[1])\n    end\n    if not_for_player()", "    hand[key[1]] = frame\n    read(now, key[1])\n    if not_for_player()"),
-    "the head's lean is a key's depth": (V, "look_for_lacks(own or depths,", "look_for_lacks(depths,"),
+    "the head's lean is a key's depth": (V, "look_for_lacks(own,", "look_for_lacks(depths,"),
+    "a step hides the finger": (V, "d >= START and d or max(d, depths[part])", "depths[part]"),
+    "the further of the two shows": (V, "d >= START and d or max(d, depths[part])", "max(d, depths[part])"),
+    "a finger that lies on a key hides the step": (V, "d >= START and d or", "d > 0 and d or"),
+    "and doesn't show on the other": (V, "or max(d, depths[part])", "or depths[part]"),
     "the keyboard's own depths are missing": (F, ", s.show and line or nil, depths)", ", s.show and line or nil)"),
     "a step of the body has a depth": (F, "    if not (by_hand(dik) and has_depth(dik, part, now)) then walk.blind = frame end\n    local d, state = 0,", "    has_depth(dik, part, now)\n    local d, state = 0,"),
     "the body's speed is taken for the game's": (F, "    restore_speed(actor)\n    if walk.frame", "    if walk.base then actor:set_actor_walk_accel(walk.base) end\n    if walk.frame"),

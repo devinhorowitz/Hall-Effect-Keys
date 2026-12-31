@@ -100,8 +100,8 @@ the same number, so the two have agreed on this:
 - **The keys on the screen** show the head's lean as well: Head Look wraps `hall_keys_display.draw(depths, down, frame,
   goes, s, ...)` and hands in a table of its own, with `lean_left` and `lean_right`, and for as long as the player stands out
   there after a step, `left` and `right`. All of a lean, or the longest step, is at `s.full`. The other depths come through
-  its `__index`, so the display reads them by name and never with `pairs`. What a key lacks goes by the keyboard's own
-  depths, which come once more behind the dots.
+  its `__index`, so the display reads them by name and never with `pairs`. The keyboard's own depths come once more behind the
+  dots. What a key lacks goes by those, and from 0.4.1 on a key that a finger presses shows its own, whatever the table says.
 - **Each works without the other, and with any version of it.** So neither relies on a function being there.
 
 `tools/test_head_look.py` plays all of that with a short stand-in, and with Head Look's real scripts if a clone of it lies

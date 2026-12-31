@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1 — in development
+
+Not tried in the game yet.
+
+- Fixed: with Head Look 1.0.0 and its option **Shift your body to step out**, the keys on the screen hid how far you press
+  A or D while you were shifted to a side. You walked as you should; only the picture was off.
+
 ## 0.4.0 — 2026-12-31
 
 Tried in GAMMA, on the normal Modded Exes and on Immersive Bodycam's engine, by a script that stood in for the keyboard and

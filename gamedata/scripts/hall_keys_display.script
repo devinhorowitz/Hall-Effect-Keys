@@ -12,6 +12,7 @@ local TEXT = 0.45               -- the height of the speed in a line of its own
 local LETTER = 8.3              -- the width of a letter in the small fonts, measured in units down the screen
 local LINE, NOTE = 24, 84       -- the line of text above the keys: its height, and room for so many letters
 local LACKS_MS, READ_MS = 600, 3000     -- a key lacks its depth or its letter after so long; how long it says so
+local START = 0.1               -- a finger that is lighter than this only lies on its key, as in hall_keys.script
 local ROWS = { { "lean_left", "forward", "lean_right" }, { "left", "back", "right" }, { "crouch", "jump" } }
 local KEYS = {                  -- part -> the game's action, a name in case the game doesn't tell one, and its option
     forward = { key_bindings.kFWD, "W", "walk_on" }, back = { key_bindings.kBACK, "S", "walk_on" },
@@ -167,8 +168,9 @@ end
 
 -- depths: part -> 0 to 1; down: part -> the last frame in which the game had the letter; goes: in m/s;
 -- reader: of the keyboard, or nil if there is none; values: a line of text, or nil; own: the keyboard's own depths, because
--- Head Look puts the lean of the head into the first ones
+-- Head Look puts the lean of the head and the step of the body into the first ones. A key that a finger presses shows its own
 function draw(depths, down, frame, goes, s, reader, values, own)
+    own = own or depths
     local screen = device()
     if panel and (screen.width ~= width or screen.height ~= height) then hide() end
     if not panel then build(s) end
@@ -179,7 +181,8 @@ function draw(depths, down, frame, goes, s, reader, values, own)
     end
     if not free then return end
     for part, k in pairs(keys) do
-        local d = floor(depths[part] * 100 + 0.5) / 100
+        local d = own[part]
+        d = floor((d >= START and d or max(d, depths[part])) * 100 + 0.5) / 100
         if d ~= k.d then
             k.d = d
             k.fill:Show(d > 0)
@@ -199,7 +202,7 @@ function draw(depths, down, frame, goes, s, reader, values, own)
         said = now
         speed(string.format(game.translate_string("st_hall_keys_speed"), now))
     end
-    local line = not reader and game.translate_string("st_hall_keys_none") or look_for_lacks(own or depths, down, frame, s, reader) or values or ""
+    local line = not reader and game.translate_string("st_hall_keys_none") or look_for_lacks(own, down, frame, s, reader) or values or ""
     if line ~= noted then
         noted = line
         note(line)

@@ -322,7 +322,7 @@ MUTANTS = {
     "marks upside down": (V, "k.y + (1 - depth) * k.h, TICK", "k.y + depth * k.h, TICK"),
     "a mark at one side": (V, "    picture(\"white\", MARK, k.x + k.w - w, y, w, h)\n", ""),
     "the run mark in every key": (V, "if option == \"walk_on\" then mark(k, s.walk_until", "if true then mark(k, s.walk_until"),
-    "no hints": (V, " or look_for_lacks(own or depths, down, frame, s, reader) or values", " or values"),
+    "no hints": (V, " or look_for_lacks(own, down, frame, s, reader) or values", " or values"),
     "hints at once": (V, "now - k.since >= LACKS_MS", "true"),
     "hints for good": (V, "if now - lack.at < READ_MS then", "if lack.what then"),
     "hints too short to read": (V, "LACKS_MS, READ_MS = 600, 3000", "LACKS_MS, READ_MS = 600, 1"),

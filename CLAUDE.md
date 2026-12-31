@@ -21,7 +21,7 @@ you change anything about leaning, the walking speed, the walk key, how a finger
 
 - Put a clone of Head Look beside this one. `tools/test_head_look.py` and the random games then run its real scripts. On
   GitHub they always do.
-- See in its `gamedata/scripts/head_look_lean.script`, `head_look_compat.script` and, from its 0.4.0 on, `head_look_step.script`
+- See in its `gamedata/scripts/head_look_lean.script`, `head_look_compat.script` and, from its 1.0.0 on, `head_look_step.script`
   what it counts on.
 - What has to change in the agreement changes in both, and any older version of either has to go on working with the newest
   of the other.
