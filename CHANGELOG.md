@@ -1,11 +1,10 @@
 # Changelog
 
-## 0.3.0 — in development
+## 0.3.0 — 2026-12-30
 
 Tried in GAMMA on a Keychron Q6 HE: crouching and the wind-up jump follow their keys. Then a script played the keys'
 depths in the game and measured what came of them. Speeds, lean angles, eye heights and jumps were as set, and slow
-steps reached a stalker from less far. How mutants hear them comes from the game's code and files. The fix for the first
-jump after a load hasn't been tried in the game yet.
+steps reached a stalker and a dog from less far. How other mutants hear them comes from the game's code and files.
 
 - **The slower, the quieter.** Until now a light press was as quiet as the walk key, however light it was. Now your
   steps are heard less far the slower you go, by stalkers and mutants, down to a crawl that hardly anyone notices. This

@@ -6,11 +6,8 @@ https://github.com/user-attachments/assets/2ec7325f-b704-47c5-bdbb-83e186492e6f
 
 https://github.com/user-attachments/assets/e6ce910f-421c-4f2d-8d59-68cba8057c93
 
-**Version 0.2.0** is the newest release. Tried in GAMMA on a Keychron Q6 HE: walking, leaning, crouching and the
-wind-up jump work. Other keyboards haven't been tried yet, so please say how yours does.
-
-What is marked *0.3.0* is in the files here, but in no release yet. It has been played in GAMMA on the same keyboard, and
-measured there: slow steps reach a stalker from less far. How mutants hear them hasn't been tried.
+**Version 0.3.0.** Tried in GAMMA on a Keychron Q6 HE: walking, leaning, crouching and the wind-up jump work, and slow
+steps reach stalkers and dogs from less far. Other keyboards haven't been tried yet, so please say how yours does.
 
 ## What it does
 
@@ -19,7 +16,7 @@ This mod passes the depth on:
 
 - **Walking:** a light press on W, A, S or D walks slowly and quietly. A deeper one walks faster, then runs.
   While you aim, the whole press goes from a creep to your full aiming speed.
-- **Sneaking** *(0.3.0)*: the slower you go, the less far your steps are heard, down to a crawl that hardly anyone
+- **Sneaking:** the slower you go, the less far your steps are heard, down to a crawl that hardly anyone
   notices. [Stealth mods](#stealth-mods) get it too.
 - **Leaning:** the further you press the lean key, the further you lean.
 - **Crouching:** the further you press the crouch key, the lower you go. Let it up and you come up with it.
@@ -38,7 +35,7 @@ and game controllers, and it sends nothing.
 
 | Keyboard | Letters and depth together | Tried in the game |
 |---|---|---|
-| Keychron Q6 HE | yes | yes, version 0.2.0 |
+| Keychron Q6 HE | yes | yes, version 0.3.0 |
 
 Please [send a keyboard report](https://github.com/devinhorowitz/Hall-Effect-Keys/issues/new?template=keyboard.yml),
 whatever the result.
@@ -60,9 +57,9 @@ Let each of them act after about half a millimeter. The game moves only once the
 a late letter there is no light press.
 
 Any other layout works as well: the mod sees which control moves when you press a key. If it gets one wrong,
-which 0.2.0 sometimes does, choose it on the mod's options page. Two keys on opposite sides of a stick hide each
-other, and only the deeper one counts, so don't pair two that you press together. If you play with other keys, put
-those on the controls: the mod goes by the keys set in the game.
+choose it on the mod's options page. Two keys on opposite sides of a stick hide each other, and only the deeper one
+counts, so don't pair two that you press together. If you play with other keys, put those on the controls: the mod
+goes by the keys set in the game.
 
 **On a Keychron:** open the [Keychron Launcher](https://launcher.keychron.com), then HE Mode, then Gamepad
 Analog. Pick a key on the drawing and the control below it. Turn on **XBox Mode** and **Enable or disable
@@ -111,13 +108,13 @@ move and how far you lean, which helps when you report a problem.
   takes it away when you leave.
 - **The wind-up jump and Ledge Grabbing:** in front of a ledge that you could climb, the space bar climbs or
   jumps at once, as always. If you press it in the air, it still grabs a ledge.
-- **How slow the lightest press is** is up to you: **Slowest walk**, **Slowest while aiming** and, in 0.3.0, **Slowest
-  while crouched** go down to 5 %.
+- **How slow the lightest press is** is up to you: **Slowest walk**, **Slowest while aiming** and **Slowest while
+  crouched** go down to 5 %.
 
 ## Beside other mods
 
 **[Head Look](https://github.com/devinhorowitz/Head-Look)** turns your view with a head tracker and leans you when you
-tilt your head. The two are made to work together *(0.3.0)*: lean with your head, the key or both. To the same side the
+tilt your head. The two are made to work together: lean with your head, the key or both. To the same side the
 further of the two counts, to the other side the key wins. Your keys on the screen show the head's lean too.
 
 **DLAC** and **Dynamic Leans And Crouch** keep leaning and crouching to themselves; walking is still by depth.
@@ -128,12 +125,13 @@ This is no stealth mod. It gives fine control to the game and to the mods that d
 
 - **Being seen** goes by your real speed, in the game and in Stealth Overhaul, which GAMMA has. So the slower you go, the
   longer it takes to spot you.
-- **Being heard** *(0.3.0)*: each step carries less far the slower you go, for stalkers and mutants. By the game's code
-  and files, most mutants in GAMMA hear a full walk from about 7 m and the lightest one from 5, a full crouch from 4 m and
-  the slowest crawl from less than 1. This takes the Modded Exes from 2026.12.19 on. With older ones, and GAMMA still comes
-  with some from November, only a slow crawl is silent, and any other step is as loud as the game's walk, run or crouch.
-- **In your own ears** *(0.3.0)*, Extended MovementSFX, which GAMMA has, plays your steps and gear softer.
-- **[Stealth Overhaul Reworked](https://github.com/Alex-leon1594/Stealth_Overhaul_Reworked)** *(0.3.0)* has you heard
+- **Being heard:** each step carries less far the slower you go, for stalkers and mutants. In GAMMA, a dog hears a full
+  walk from about 6 m, the lightest one or a full crouch from about 3, and the slowest crawl not even from 1. By the game's
+  code, most bigger mutants hear you from a meter or so farther. This takes the Modded Exes from 2026.12.19 on. With older
+  ones, and GAMMA still comes with some from November, only a slow crawl is silent, and any other step is as loud as the
+  game's walk, run or crouch.
+- **In your own ears,** Extended MovementSFX, which GAMMA has, plays your steps and gear softer.
+- **[Stealth Overhaul Reworked](https://github.com/Alex-leon1594/Stealth_Overhaul_Reworked)** has you heard
   less far the slower you go. That comes from reading its code, so please say if it doesn't.
 
 Any other mod can take this in with one line: [Beside other mods](docs/OTHER-MODS.md) shows it, and what else this one
