@@ -79,7 +79,9 @@ local function look()
         if W.log[i]:find("!", 1, true) then problem("an error", W.log[i]) end
     end
     seen_log = #W.log + 1
-    if abs(W.walk_accel - own.speed) > 1e-6 then problem("the walking speed", W.walk_accel, own.speed) end
+    -- Head Look has its number for a step in place until its next update; and it is less where the game would run
+    local steps = head_steps() and W.walk_accel > 0.29 / W.run * own.speed and W.walk_accel < own.speed
+    if abs(W.walk_accel - own.speed) > 1e-6 and not steps then problem("the walking speed", W.walk_accel, own.speed) end
     for name, v in pairs(own.toggle) do
         -- a pause can come before the update that gives the setting back; nobody saves it in there, and the game's menu gives it back itself
         if W.toggle[name] ~= v and not W.paused then problem("the player's setting", name, W.toggle[name]) end
@@ -92,7 +94,8 @@ local function look()
     if next(W.ranges) and not W.stopped() then problem("a limit on steps that stays") end
     if moves and not W.stopped() and abs(W.step(0.25) - 30 * loud) > 1e-6 then problem("how far a step is heard", loud) end
     if down("kJUMP") or W.keys.Space and W.keys.Space.at > 0 or W.air or W.vehicle or jump_depth > 0 then space_at = W.now end
-    if W.vehicle then moved_at = W.now end                  -- the walk key of the last frame before a car still counts in the first one after it
+    -- a step of the head's holds the walk key; and that of the last frame before a car still counts in the first one after it
+    if W.vehicle or head_steps() then moved_at = W.now end
     if W.stopped() or W.vehicle then since = {} return end
     if down("kACCEL") then walk_at = W.now end
     for name, dik in pairs(KEYS) do
@@ -110,13 +113,14 @@ local function look()
     if W.box == 2 and box ~= 2 and W.now - walk_at > 300 and W.now - moved_at > 100 + W.dt and not (own.toggle.g_walk_toggle or W.ceiling) then problem("in low crouch") end
     box = W.box
     if W.now - script_at < 200 then since = {} return end
-    lasts("walks by itself", W.speed > 0 and not moves, 100 + 2 * W.dt, W.speed)
+    lasts("walks by itself", W.speed > 0 and not moves and not head_steps(), 100 + 2 * W.dt, W.speed)
     lasts("leans by itself", leans and not own.toggle.g_lookout_toggle and not wants_to, 100 + 2 * W.dt, W.tilt)
     lasts("crouched by itself", crouched and not own.toggle.g_crouch_toggle and not down("kCROUCH") and not W.ceiling, 100 + 2 * W.dt)
     if W.y > 0 and W.now - space_at > 2500 then problem("jumps by itself", W.y) end
     if W.speed > max(own.speed, 1) * W.run * W.sprint * 1.001 then problem("too fast", W.speed) end
 end
 function head_leans() return head and abs(head.tilt) >= 9 end
+function head_steps() return head and abs(head.shift) >= 4 end
 local frame = W.frame
 function W.frame()
     frame()
@@ -163,9 +167,9 @@ class Player:
         self.head_look = r.random() < 0.5
         if self.head_look:
             self.name = r.choice(("a_head_look", "head_look"))
-            _, lean, compat = VERSIONS[r.choice((-1, -1, 0))]
-            self.first = lean == FIRST
-            scripts = {"head_look_lean": lean, "head_look_compat": compat, self.name: MAIN}
+            _, theirs = VERSIONS[r.choice((-1, -1, 0))]
+            self.first, self.steps = theirs["head_look_lean"] == FIRST, "head_look_step" in theirs
+            scripts = {**theirs, self.name: MAIN}
             # its first release knows neither lean keys that toggle nor a second one, and the stand-in not the latter
             setup += "W.toggle.g_lookout_toggle = false "
             if self.second == "kR_LOOKOUT":
@@ -236,6 +240,10 @@ class Player:
             degrees = self.r.choice((0, 0, -11, 13, 20, -20, 30, -40))
             self.done[-1] += " %d" % degrees
             self.g.do("head.tilt = %d" % degrees)
+            if self.steps:
+                shift = self.r.choice((0, 0, 0, 5, 8, -8, 14, -25, 60))
+                self.done[-1] += ", %d cm" % shift
+                self.g.do("head.shift = %d" % shift)
 
     def state(self):
         """Something that changes what the player can do, for a while."""
@@ -368,7 +376,7 @@ class Player:
         self.up()
         w.dt = 17
         if self.head_look:
-            g.do("head.tilt = 0")
+            g.do("head.tilt, head.shift = 0, 0")
         self.pass_time(1200)
         if g.has("CROUCH"):                                 # a toggle that was left on is the player's to end
             if not self.own("toggle.g_crouch_toggle"):

@@ -16,12 +16,13 @@ how far they lean, how low they crouch and how high they jump. The [README](READ
 
 [Head Look](https://github.com/devinhorowitz/Head-Look) by the same owner leans the player by the tilt of the head, with the same
 keys and the same numbers. The two are developed side by side, and docs/OTHER-MODS.md has what they agreed on. Before
-you change anything about leaning, the walk key, how a finger is told from a script, or what `hall_keys_display.draw`
-gets:
+you change anything about leaning, the walking speed, the walk key, how a finger is told from a script, or what
+`hall_keys_display.draw` gets:
 
 - Put a clone of Head Look beside this one. `tools/test_head_look.py` and the random games then run its real scripts. On
   GitHub they always do.
-- See in its `gamedata/scripts/head_look_lean.script` and `head_look_compat.script` what it counts on.
+- See in its `gamedata/scripts/head_look_lean.script`, `head_look_compat.script` and, from its 0.4.0 on, `head_look_step.script`
+  what it counts on.
 - What has to change in the agreement changes in both, and any older version of either has to go on working with the newest
   of the other.
 

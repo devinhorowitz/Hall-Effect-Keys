@@ -5,11 +5,13 @@ It is played by a short stand-in here, and by its real scripts as well if there 
 where the environment variable HEAD_LOOK says.
 """
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from pretend_game import CORE, CROUCH, DISPLAY, ROOT, SCRIPTS, STAND, Game, check, near, run, strings  # noqa: E402
+from pretend_game import CORE, CROUCH, DISPLAY, ROOT, RUN, SCRIPTS, STAND, WALK, Game, check, near, run, strings  # noqa: E402
 from test_display import above, keys  # noqa: E402
+from test_walk import walk_speed  # noqa: E402
 
 F, V = SCRIPTS[CORE], SCRIPTS[DISPLAY]
 
@@ -72,35 +74,80 @@ function show_leans()
 end
 """
 
+# and head_look_step.script, from 0.4.0 on: who shifts their body steps to the side, by the game's own strafing and at a speed
+# that is set for the frame
+STEP = """
+local going, base, mine = 0, nil, nil
+function restore(actor)
+    if mine and math.abs(actor:get_actor_walk_accel() - mine) < 0.001 then actor:set_actor_walk_accel(base) end
+    base, mine = nil, nil
+end
+function let_go() going = 0 end
+function pressed(dik) end
+function stepping() return going end
+local function by_hand()
+    for _, name in ipairs({ "kFWD", "kBACK", "kL_STRAFE", "kR_STRAFE" }) do
+        if key_state(bind_to_dik(key_bindings[name])) == 1 then return true end
+    end
+    return false
+end
+function follow(actor, shift, start, full, fastest)
+    local way, by, state, speed = shift < 0 and -1 or 1, math.abs(shift), level.actor_moving_state(), actor:get_actor_walk_accel()
+    if by < start * (way == going and 0.7 or 1) or by > 40 or speed <= 0 or bit_and(state, 2048 + 3) ~= 0 or by_hand() then return let_go() end
+    going = way
+    local slow, key = bit_and(state, 16 + 24576) ~= 0 or axr_main.weapon_is_zoomed, bind_to_dik(key_bindings.kACCEL)
+    if slow or key == 0 or get_console_cmd(1, "g_walk_toggle") then key = nil end
+    local runs = not (slow or key) and bit_and(state, 32) == 0
+    base, mine = speed, speed * fastest * (0.3 + 0.7 * math.min(1, (by - 0.7 * start) / (full - 0.7 * start))) / (runs and actor:get_actor_run_coef() or 1)
+    actor:set_actor_walk_accel(mine)
+    if key then level.hold_action(key) end
+    level.hold_action(bind_to_dik(way < 0 and key_bindings.kL_STRAFE or key_bindings.kR_STRAFE))
+end
+"""
+
 # The rest of it is about the view. This is what calls the above, as head_look.script does.
-START, MOST = 12, 28
+START, MOST = 12, 28            # degrees of tilt
+STEP_START, STEP_MOST = 6, 16   # cm of shift
 MAIN = """
-tilt = 0
+tilt, shift = 0, 0
 function on_game_start()
+    local step = head_look_step
     RegisterScriptCallback("actor_on_first_update", function() head_look_compat.show_leans() end)
-    RegisterScriptCallback("on_key_press", function(dik) head_look_lean.pressed(db.actor, dik) end)
+    RegisterScriptCallback("on_key_press", function(dik)
+        head_look_lean.pressed(db.actor, dik)
+        if step then step.pressed(dik) end
+    end)
     RegisterScriptCallback("actor_on_update", function()
-        if actor_menu.is_hud_free() and not db.actor:get_attached_vehicle() and bit_and(level.actor_moving_state(), 4096) == 0 then
+        if step then step.restore(db.actor) end
+        local can = actor_menu.is_hud_free() and not db.actor:get_attached_vehicle()
+        if can and bit_and(level.actor_moving_state(), 4096) == 0 then
             head_look_lean.follow(db.actor, tilt, %d, %d)
         else
             head_look_lean.let_go(db.actor)
         end
+        if step and can then step.follow(db.actor, shift, %d, %d, 1) elseif step then step.let_go() end
     end)
 end
-""" % (START, MOST)
+""" % (START, MOST, STEP_START, STEP_MOST)
 
 
 def real_scripts():
-    """The scripts of a clone, or nothing."""
+    """The scripts of a clone that have to do with this mod, and those that they call; or nothing."""
     for place in (os.environ.get("HEAD_LOOK"), os.path.join(os.path.dirname(ROOT), "Head-Look")):
-        if place and os.path.isdir(os.path.join(place, "gamedata", "scripts")):
-            return [open(os.path.join(place, "gamedata", "scripts", name + ".script"), "rb").read().decode("cp1251") for name in ("head_look_lean", "head_look_compat")]
+        folder, found, calls = os.path.join(place or "", "gamedata", "scripts"), {}, ["head_look_lean", "head_look_compat"]
+        if place and os.path.isdir(folder):
+            for name in calls:                                  # which grows meanwhile
+                if name not in found and os.path.isfile(os.path.join(folder, name + ".script")):
+                    found[name] = open(os.path.join(folder, name + ".script"), "rb").read().decode("cp1251")
+                    calls += re.findall(r"\bhead_look_\w+", re.sub(r"--\[\[.*?\]\]|--[^\n]*", "", found[name], flags=re.S))
+            return found
     assert not os.environ.get("HEAD_LOOK"), "HEAD_LOOK is set, but there is no Head Look"
 
 
-VERSIONS = [("its first release", FIRST, COMPAT), ("the newest", LEAN, COMPAT)]
+VERSIONS = [("its first release", {"head_look_lean": FIRST, "head_look_compat": COMPAT}),
+            ("the newest", {"head_look_lean": LEAN, "head_look_compat": COMPAT, "head_look_step": STEP})]
 if real_scripts():
-    VERSIONS.append(("its real scripts", *real_scripts()))
+    VERSIONS.append(("its real scripts", real_scripts()))
 OWN = 1.2                       # the game's own number for the lean; 1 unless some mod sets it
 
 
@@ -108,18 +155,21 @@ class Both(Game):
     """name: of its main script. The game goes by the alphabet, so a name says who hears of things first.
     types: False for a keyboard that sends no letters, so this mod presses the keys."""
     def __init__(self, version, name="head_look", setup="", options=None, types=True):
-        self.what, lean, compat = version
+        self.what, theirs = version
         self.what += "" if types else ", keys pressed by this mod"
-        self.name, self.knows = name, "function wish()" in lean
+        self.name, self.knows, self.steps = name, "function wish()" in theirs["head_look_lean"], "head_look_step" in theirs
         more = {} if types else {"xinput/device": "silent", "xinput/crouch": "rs_down", "xinput/jump": "rs_up"}
         super().__init__(setup="W.look, W.types = %s, %s W.where.Ctrl = 'rs_down' W.where.Space = 'rs_up' " % (OWN, str(types).lower()) + setup,
-                         options={**more, **(options or {})}, scripts={"head_look_lean": lean, "head_look_compat": compat, name: MAIN})
+                         options={**more, **(options or {})}, scripts={**theirs, name: MAIN})
 
     def head(self, degrees):
         return self.do("%s.tilt = %s" % (self.name, degrees))
 
+    def body(self, shift):
+        return self.do("%s.shift = %s" % (self.name, shift))
+
     def rest(self):
-        self.head(0).run(500)
+        self.head(0).body(0).run(500)
         check("%s: upright in the end, and the number is the game's" % self.what, not self.has("LEAN") and self.w.look == OWN, self.w.look)
         check("no error", "!" not in self.log, self.log)
 
@@ -190,6 +240,31 @@ def walking_and_running():
             g.key("W", 0).run(300).rest()
 
 
+def steps_of_the_body():
+    """Head Look steps to the side when the player shifts their body, by holding the key and lowering the walking speed for the frame.
+    A finger on a movement key wins, and walks as slowly as it would without it."""
+    for g in games():
+        if not g.steps:
+            continue
+        step = WALK * (0.3 + 0.7 * (10 - 0.7 * STEP_START) / (STEP_MOST - 0.7 * STEP_START))
+        near("%s: a step" % g.what, g.body(10).run(400).speed, step)
+        check("to the right", g.w.real & 15 == 8, g.w.real)
+        check("no key lacks anything", above(g) == "", above(g))
+        for key, depth, bits in (("W", 0.3, 1), ("D", 0.4, 8), ("A", 0.3, 4)):
+            n = len(g.w.trace)
+            near("%s: the finger wins" % key, g.key(key, depth).run(600).speed, walk_speed(depth))
+            check("its way", g.w.real & 15 == bits, g.w.real)
+            check("no faster on the way", max(f["speed"] for f in g.frames(n)) <= RUN * 1.001, [f["speed"] for f in g.frames(n)][:12])
+            near("a step again", g.key(key, 0).run(400).speed, step)
+        near("crouched by the finger", g.key("Ctrl", 0.4).run(500).eyes, STAND - (STAND - CROUCH) * 0.3 / 0.75, 0.006)
+        near("and steps on, at the game's pace for that", g.speed, step * RUN / WALK * 0.45)
+        g.key("Ctrl", 0).run(500)
+        check("and stands still", g.body(0).run(300).speed == 0 and g.accel == WALK, g.speed, g.accel)
+        near("a light press is as slow as ever", g.key("W", 0.3).run(600).speed, walk_speed(0.3))
+        check("and nothing stays", g.key("W", 0).run(300).speed == 0 and g.accel == WALK, g.speed, g.accel)
+        g.rest()
+
+
 def a_press_that_nobody_heard():
     """It came while the game's menu was open, or while the game took no keys, as in some scenes; or another mod keeps it to
     itself. Then the finger is there all at once, and the number is still Head Look's."""
@@ -256,7 +331,7 @@ def what_a_key_lacks():
         check("%s: a key without a depth, beside it" % g.what, g.has("LEAN") and above(g) == strings()["st_hall_keys_no_depth"] % "W", above(g))
 
 
-TESTS = [another_key, the_same_side, the_other_side, walking_and_running, a_press_that_nobody_heard, a_key_without_a_depth, the_option_is_off, an_error_of_theirs, on_the_screen, what_a_key_lacks]
+TESTS = [another_key, the_same_side, the_other_side, walking_and_running, steps_of_the_body, a_press_that_nobody_heard, a_key_without_a_depth, the_option_is_off, an_error_of_theirs, on_the_screen, what_a_key_lacks]
 
 MUTANTS = {
     "the head doesn't count beside a finger": (F, "max(by_head(part), s.lean_least", "max(0, s.lean_least"),
@@ -270,6 +345,8 @@ MUTANTS = {
     "the key that the head holds is under a finger": (F, "    if by_hand(dik) then\n        hand[key[1]] = frame\n        read(now, key[1])\n    end\n    if not_for_player()", "    hand[key[1]] = frame\n    read(now, key[1])\n    if not_for_player()"),
     "the head's lean is a key's depth": (V, "look_for_lacks(own or depths,", "look_for_lacks(depths,"),
     "the keyboard's own depths are missing": (F, ", s.show and line or nil, depths)", ", s.show and line or nil)"),
+    "a step of the body has a depth": (F, "    if not (by_hand(dik) and has_depth(dik, part, now)) then walk.blind = frame end\n    local d, state = 0,", "    has_depth(dik, part, now)\n    local d, state = 0,"),
+    "the body's speed is taken for the game's": (F, "    restore_speed(actor)\n    if walk.frame", "    if walk.base then actor:set_actor_walk_accel(walk.base) end\n    if walk.frame"),
     "the number stays after the finger": (F, "if not (by_hand(dik) and has_depth(dik, part, now)) then return straighten(actor) end", "if not (by_hand(dik) and has_depth(dik, part, now)) then return end"),
 }
 

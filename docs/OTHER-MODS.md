@@ -90,6 +90,9 @@ the same number, so the two have agreed on this:
   still has it. That happens after a press that no script heard of, as in the game's menu. Two calls must do no harm.
 - **A light press has to be a walk for the game.** Head Look begins no lean while the player runs, and it goes by the
   walking state, 32, that this mod's walk key makes.
+- **A step of the body** comes with Head Look 0.4.0: it holds the strafe key, and the walking speed is lower from its update to
+  its next one. A finger on a movement key wins. A key that a script holds has no depth, so this mod leaves the speed as it
+  finds it, in that frame and in the one after. Otherwise the two would multiply, and the player would stay that slow.
 - **The keys on the screen** show the head's lean as well: Head Look wraps `hall_keys_display.draw(depths, down, frame,
   goes, s, ...)` and hands in a table of its own, with `lean_left` and `lean_right`. The other depths come through its
   `__index`, so the display reads them by name and never with `pairs`. What a key lacks goes by the keyboard's own
