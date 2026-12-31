@@ -27,7 +27,8 @@ W = {
     wall = false,                                           -- or stands them against something, so they get nowhere
     jump_speed = 6.85, y = 0, rise = 0, landed = false,     -- how high above the ground, and how fast upward
     jump_time = 0, jump_used = false, fall_time = 0.2, land_time = 0,       -- m_fJumpTime, m_bJumpKeyPressed, ...
-    x = 3, z = 4, drift = 0, pitch = 0,                              -- where the player stands; how far they look up
+    x = 3, z = 4, drift = 0, pitch = 0,                     -- where the player stands; how fast they really go; how far they look up
+    way_x = 0, way_z = 1,                                   -- which way they go: to the right and ahead. They always look along z
     blocks = {},                                            -- what the level has besides ground and ceiling
     ini = {}, options = {}, log = {}, console = {}, trace = {}, screen = nil, input_off = false, menu = false, events = {},
     keys = {}, letters = {}, pads = {}, pad_log = {}, lag = 0, analog = true, no_xinput = false, reads = 0,
@@ -120,7 +121,8 @@ local function check_controls(wf)                           -- g_cl_CheckControl
         scale = scale * W.sprint
         if has(W.real, LEFT + RIGHT) then scale = scale * W.sprint_strafe end
     end
-    W.speed = scale
+    local far = math.sqrt(x * x + z * z)                    -- as fast in every direction
+    W.speed, W.way_x, W.way_z = scale, x / far, z / far
 end
 
 local function fly()                                        -- g_Physics
@@ -187,7 +189,7 @@ local function update()                                     -- shedule_Update
     W.tilt = (has(W.real, LLOOK) and -45 or has(W.real, RLOOK) and 45 or 0) * W.look
     W.lean = W.lean + (W.tilt - W.lean) * math.min(1, 0.008 * W.dt)
     if not in_air() then W.drift = W.wall and 0 or W.speed * 0.0935 end         -- meters a second, as measured in the game
-    W.x, W.z = W.x + W.drift * W.dt / 1000 * 0.6, W.z + W.drift * W.dt / 1000 * 0.8
+    W.x, W.z = W.x + W.drift * W.dt / 1000 * W.way_x, W.z + W.drift * W.dt / 1000 * W.way_z
     fly()
     validate()
     W.wish = without(W.wish, MOVE)
@@ -566,6 +568,7 @@ end
 db = { actor = {
     alive = function() return not W.dead end,
     position = function() return vec(W.x, 10 + W.y, W.z) end,
+    get_actor_direction = function() return vec(0, -W.pitch, 0) end,    -- angles: to the right of z, and downward
     get_actor_walk_accel = function() return W.walk_accel end,
     set_actor_walk_accel = function(_, v) W.walk_accel = v end,
     get_actor_run_coef = function() return W.run end,

@@ -20,7 +20,7 @@ LEAN = """
 local full, side, share, asked = nil, 0, 0, 0
 local function running()
     local state = level.actor_moving_state()
-    return bit_and(state, 15) ~= 0 and bit_and(state, 48) == 0 and not axr_main.weapon_is_zoomed
+    return bit_and(state, 15) ~= 0 and not (head_look_step and head_look_step.moving()) and bit_and(state, 48) == 0 and not axr_main.weapon_is_zoomed
 end
 local function give_back(actor)
     if full then actor:set_actor_lookout_coef(full) end
@@ -69,7 +69,7 @@ function show_leans()
         if lean ~= 0 or step ~= 0 then
             local shown = setmetatable({}, { __index = depths })
             if lean ~= 0 then shown.lean_left, shown.lean_right = math.max(0, -lean) * s.full, math.max(0, lean) * s.full end
-            if step ~= 0 then shown[step < 0 and "left" or "right"] = math.abs(step) * s.walk_until end
+            if step ~= 0 then shown.left, shown.right = math.max(0, -step) * s.full, math.max(0, step) * s.full end
             depths = shown
         end
         return draw(depths, down, frame, goes, s, ...)
@@ -77,62 +77,76 @@ function show_leans()
 end
 """
 
-# and head_look_step.script, from 0.4.0 on: who shifts their body steps to the side, by the game's own strafing and at a speed
-# that is set for the frame
+# and head_look_step.script, from 1.0.0 on: who shifts their body to the side steps out that way, as far as they shift, and stays
+# there until they shift back. It is the game's own walking: by its keys, and at a speed that is set for the frame. Wherever a
+# finger takes the player, the shift there is by then counts as stepped out
 STEP = """
-local going, share, base, mine = 0, 0, nil, nil
+local spot, out, most, going, ours, base, mine = nil, 0, 1, false, 0, nil, nil
 function restore(actor)
     if mine and math.abs(actor:get_actor_walk_accel() - mine) < 0.001 then actor:set_actor_walk_accel(base) end
-    base, mine = nil, nil
 end
-function let_go() going = 0 end
+function let_go(actor, dt) spot, going, ours = nil, false, ours - dt end    -- what moves the player meanwhile counts as well
 function pressed(dik) end
-function stepping() return going * share end
+function moving() return ours > 0 end
+function stepping() return out / most end
 local function by_hand()
     for _, name in ipairs({ "kFWD", "kBACK", "kL_STRAFE", "kR_STRAFE" }) do
         if key_state(bind_to_dik(key_bindings[name])) == 1 then return true end
     end
     return false
 end
-function follow(actor, shift, start, full, fastest)
-    local way, by, state, speed = shift < 0 and -1 or 1, math.abs(shift), level.actor_moving_state(), actor:get_actor_walk_accel()
-    if by < start * (way == going and 0.7 or 1) or by > 40 or speed <= 0 or bit_and(state, 2048 + 3) ~= 0 or by_hand() then return let_go() end
-    going = way
+function follow(actor, shift, start, full, far, dt)
+    local by, state, speed, x = math.abs(shift), level.actor_moving_state(), actor:get_actor_walk_accel(), actor:position().x
+    if by > 40 then return let_go(actor, dt) end
+    ours, most = ours - dt, far / 100
+    out = (shift < 0 and -1 or 1) * math.max(0, math.min(1, (by - start) / (full - start))) * most
+    if not spot or by_hand() or ours <= 0 and bit_and(state, 15) ~= 0 or bit_and(state, 2048) ~= 0 then spot, going = x - out, false return end
+    local left = spot + out - x
+    going = speed > 0 and math.abs(left) > (going and 0.025 or out == 0 and 0.03 or 0.12)
+    if not going then return end
     local slow, key = bit_and(state, 16 + 24576) ~= 0 or axr_main.weapon_is_zoomed, bind_to_dik(key_bindings.kACCEL)
     if slow or key == 0 or get_console_cmd(1, "g_walk_toggle") then key = nil end
     local runs = not (slow or key) and bit_and(state, 32) == 0
-    share = fastest * (0.3 + 0.7 * math.min(1, (by - 0.7 * start) / (full - 0.7 * start)))
-    base, mine = speed, speed * share / (runs and actor:get_actor_run_coef() or 1)
+    base, mine, ours = speed, speed * math.max(0.3, math.min(1, math.abs(left) / 0.25)) / (runs and actor:get_actor_run_coef() or 1), 0.3
     actor:set_actor_walk_accel(mine)
     if key then level.hold_action(key) end
-    level.hold_action(bind_to_dik(way < 0 and key_bindings.kL_STRAFE or key_bindings.kR_STRAFE))
+    level.hold_action(bind_to_dik(left < 0 and key_bindings.kL_STRAFE or key_bindings.kR_STRAFE))
 end
 """
 
 # The rest of it is about the view. This is what calls the above, as head_look.script does.
-START, MOST = 12, 28            # degrees of tilt
-STEP_START, STEP_MOST = 6, 16   # cm of shift
+START, MOST = 12, 28                            # degrees of tilt, as a player may have set them
+STEP_START, STEP_MOST, STEP_FAR = 6, 16, 50     # cm of shift, and how far a whole one takes the player
 MAIN = """
 tilt, shift = 0, 0
+local last
 function on_game_start()
-    local step = head_look_step
+    local lean, step = head_look_lean, head_look_step
     RegisterScriptCallback("actor_on_first_update", function() head_look_compat.show_leans() end)
     RegisterScriptCallback("on_key_press", function(dik)
-        head_look_lean.pressed(db.actor, dik)
+        lean.pressed(db.actor, dik)
         if step then step.pressed(dik) end
     end)
+    if lean.may_hold then                                               -- from 0.3.1 on a sprint wins over a lean
+        RegisterScriptCallback("on_before_key_hold", function(dik, _, _, flags)
+            if not lean.may_hold(dik, time_global()) then flags.ret_value = false end
+        end)
+    end
     RegisterScriptCallback("actor_on_update", function()
-        if step then step.restore(db.actor) end
-        local can = actor_menu.is_hud_free() and not db.actor:get_attached_vehicle()
-        if can and bit_and(level.actor_moving_state(), 4096) == 0 then
-            head_look_lean.follow(db.actor, tilt, %d, %d)
+        local actor, now = db.actor, time_global()
+        local dt = math.min(0.1, (now - (last or now)) / 1000)
+        last = now
+        if step then step.restore(actor) end
+        local can = actor_menu.is_hud_free() and not actor:get_attached_vehicle()
+        if can and not (lean.makes_way and lean.makes_way(tilt, %d, now)) and bit_and(level.actor_moving_state(), 4096) == 0 then
+            lean.follow(actor, tilt, %d, %d)
         else
-            head_look_lean.let_go(db.actor)
+            lean.let_go(actor)
         end
-        if step and can then step.follow(db.actor, shift, %d, %d, 1) elseif step then step.let_go() end
+        if step and can then step.follow(actor, shift, %d, %d, %d, dt) elseif step then step.let_go(actor, dt) end
     end)
 end
-""" % (START, MOST, STEP_START, STEP_MOST)
+""" % (START, START, MOST, STEP_START, STEP_MOST, STEP_FAR)
 
 
 def real_scripts():
@@ -162,7 +176,7 @@ class Both(Game):
         self.what, theirs = version
         self.what += "" if types else ", keys pressed by this mod"
         self.name, self.knows = name, "function wish()" in theirs["head_look_lean"]
-        self.steps, self.shows_steps = "head_look_step" in theirs, "head_look_step.stepping" in theirs["head_look_compat"]
+        self.steps, self.sprints = "head_look_step" in theirs, "function makes_way" in theirs["head_look_lean"]
         more = {} if types else {"xinput/device": "silent", "xinput/crouch": "rs_down", "xinput/jump": "rs_up"}
         super().__init__(setup="W.look, W.types = %s, %s W.where.Ctrl = 'rs_down' W.where.Space = 'rs_up' " % (OWN, str(types).lower()) + setup,
                          options={**more, **(options or {})}, scripts={**theirs, name: MAIN})
@@ -245,26 +259,58 @@ def walking_and_running():
             g.key("W", 0).run(300).rest()
 
 
+def a_sprint_wins():
+    """From 0.3.1 on Head Look keeps the lean keys from the game while the player sprints, also one under a finger."""
+    for g in games():
+        if not g.sprints:
+            continue
+        for key, depth, head, goal in (("Q", 0.4, 0, -by_finger(0.4)), ("E", 0.4, 0, by_finger(0.4)), ("Q", 0, 20, by_head(20)), ("E", 0.3, 24, by_head(24))):
+            near("%s: leans" % g.what, g.head(head).key(key, depth).run(500).key("W", 1).run(500).tilt, goal)
+            g.key("Shift", 1, 10).run(60).key("Shift", 0, 10).run(700)
+            check("the sprint wins", g.has("SPRINT") and not g.has("LEAN"), g.w.real)
+            check("and the number is the game's", g.w.look == OWN, g.w.look)
+            near("then it leans again", g.key("W", 0).run(700).tilt, goal)
+            g.key(key, 0).rest()
+
+
 def steps_of_the_body():
-    """Head Look steps to the side when the player shifts their body, by holding the key and lowering the walking speed for the frame.
-    A finger on a movement key wins, and walks as slowly as it would without it."""
+    """Head Look steps out to the side when the player shifts their body, and back when they do. It holds the game's keys for that,
+    at a speed that it sets for the frame, and this mod leaves both alone. A finger on a movement key wins, and walks as slowly as
+    it would without it."""
     for g in games():
         if not g.steps:
             continue
-        step = WALK * (0.3 + 0.7 * (10 - 0.7 * STEP_START) / (STEP_MOST - 0.7 * STEP_START))
-        near("%s: a step" % g.what, g.body(10).run(400).speed, step)
-        check("to the right", g.w.real & 15 == 8, g.w.real)
-        check("no key lacks anything", above(g) == "", above(g))
-        for key, depth, bits in (("W", 0.3, 1), ("D", 0.4, 8), ("A", 0.3, 4)):
+
+        def steps(shift, to, top):
             n = len(g.w.trace)
-            near("%s: the finger wins" % key, g.key(key, depth).run(600).speed, walk_speed(depth))
-            check("its way", g.w.real & 15 == bits, g.w.real)
-            check("no faster on the way", max(f["speed"] for f in g.frames(n)) <= RUN * 1.001, [f["speed"] for f in g.frames(n)][:12])
-            near("a step again", g.key(key, 0).run(400).speed, step)
+            near("%s: shifted by %d" % (g.what, shift), g.body(shift).run(1500).w.x - spot, to, 0.03)
+            way = g.frames(n)
+            near("as fast as it asks for", max(f["speed"] for f in way), top)
+            check("one key at a time", len({f["real"] & 15 for f in way} - {0}) == 1, {f["real"] & 15 for f in way})
+            check("then nothing stays", g.speed == 0 and g.accel == WALK and g.w.real == g.w.real & 16, g.speed, g.accel, g.w.real)
+            check("no key lacks anything", above(g) == "", above(g))
+
+        spot = g.w.x
+        steps(STEP_MOST, STEP_FAR / 100, WALK)
+        steps(-STEP_MOST, -STEP_FAR / 100, WALK)
+        steps(0, 0, WALK)
         near("crouched by the finger", g.key("Ctrl", 0.4).run(500).eyes, STAND - (STAND - CROUCH) * 0.3 / 0.75, 0.006)
-        near("and steps on, at the game's pace for that", g.speed, step * RUN / WALK * 0.45)
+        steps(STEP_MOST, STEP_FAR / 100, RUN * 0.45)            # the game's pace for that
+        steps(0, 0, RUN * 0.45)
+        near("as high as before", g.eyes, STAND - (STAND - CROUCH) * 0.3 / 0.75, 0.006)
         g.key("Ctrl", 0).run(500)
-        check("and stands still", g.body(0).run(300).speed == 0 and g.accel == WALK, g.speed, g.accel)
+        for key, depth, bits in (("W", 0.3, 1), ("D", 0.4, 8), ("A", 0.3, 4)):
+            for before in (100, 1500):                          # still on the way, and out there
+                n = len(g.w.trace)
+                near("%s: the finger wins" % key, g.body(STEP_MOST).run(before).key(key, depth).run(600).speed, walk_speed(depth))
+                check("its way", g.w.real & 15 == bits, g.w.real)
+                x, z = g.key(key, 0).run(100).w.x, g.w.z
+                check("and that is where the player stays", g.run(1000).speed == 0 and (g.w.x, g.w.z) == (x, z), x, z, g.w.x, g.w.z)
+                check("the game's own speed", g.accel == WALK, g.accel)
+                g.body(0).run(1500)
+                fast = [f["speed"] for f in g.frames(n) if f["speed"] > WALK * 1.001]
+                check("no faster on the way, but for the frame in which the walk key goes from one mod to the other",
+                      len(fast) < 2 and max(fast, default=0) <= RUN * 1.001, fast)
         near("a light press is as slow as ever", g.key("W", 0.3).run(600).speed, walk_speed(0.3))
         check("and nothing stays", g.key("W", 0).run(300).speed == 0 and g.accel == WALK, g.speed, g.accel)
         g.rest()
@@ -324,13 +370,14 @@ def on_the_screen():
         check("nor now", above(g) == "", above(g))
         g.key("Q", 0).run(300).rest()
         check("at rest", keys(g)["Q"]["at"] == 0 and not keys(g)["Q"]["lit"])
-        if g.steps and g.shows_steps:
+        if g.steps:                                             # and the one of a step, how far out the player stands
             for shift, key, other in ((10, "D", "A"), (-10, "A", "D")):
-                k = keys(g.body(shift).run(500))
-                check("a step shows as a press of its key", 0.1 < k[key]["at"] < 0.86 and k[key]["lit"] and k[other]["at"] == 0 and not k[other]["lit"], k[key], k[other])
-                check("nothing is missing", above(g) == "", above(g))
-                near("a finger on it: its own depth", keys(g.key(key, 0.7).run(1500))[key]["at"], 0.7, 0.011)
-                g.key(key, 0).run(300).rest()
+                for ms, walks in ((100, True), (1500, False)):
+                    k = keys(g.body(shift).run(ms))
+                    near("a step shows as a press of its key", k[key]["at"], 0.85 * (10 - STEP_START) / (STEP_MOST - STEP_START), 0.011)
+                    check("which is lit as long as they walk", k[key]["lit"] == walks and k[other]["at"] == 0 and not k[other]["lit"], k[key], k[other])
+                    check("nothing is missing", above(g) == "", above(g))
+                g.body(0).run(1000).rest()
                 check("at rest again", keys(g)[key]["at"] == 0 and not keys(g)[key]["lit"])
 
 
@@ -344,7 +391,7 @@ def what_a_key_lacks():
         check("%s: a key without a depth, beside it" % g.what, g.has("LEAN") and above(g) == strings()["st_hall_keys_no_depth"] % "W", above(g))
 
 
-TESTS = [another_key, the_same_side, the_other_side, walking_and_running, steps_of_the_body, a_press_that_nobody_heard, a_key_without_a_depth, the_option_is_off, an_error_of_theirs, on_the_screen, what_a_key_lacks]
+TESTS = [another_key, the_same_side, the_other_side, walking_and_running, a_sprint_wins, steps_of_the_body, a_press_that_nobody_heard, a_key_without_a_depth, the_option_is_off, an_error_of_theirs, on_the_screen, what_a_key_lacks]
 
 MUTANTS = {
     "the head doesn't count beside a finger": (F, "max(by_head(part), s.lean_least", "max(0, s.lean_least"),

@@ -90,13 +90,18 @@ the same number, so the two have agreed on this:
   still has it. That happens after a press that no script heard of, as in the game's menu. Two calls must do no harm.
 - **A light press has to be a walk for the game.** Head Look begins no lean while the player runs, and it goes by the
   walking state, 32, that this mod's walk key makes.
-- **A step of the body** comes with Head Look 0.4.0: it holds the strafe key, and the walking speed is lower from its update to
-  its next one. A finger on a movement key wins. A key that a script holds has no depth, so this mod leaves the speed as it
-  finds it, in that frame and in the one after. Otherwise the two would multiply, and the player would stay that slow.
+- **A sprint wins over a lean** from Head Look 0.3.1 on: it keeps the lean keys from the game meanwhile, also one under a finger.
+  This mod doesn't hear of that key then, so it gives the number back, and takes it again when the key is back.
+- **A step of the body** comes with Head Look 1.0.0, where it is off by default: who shifts their body steps out that way, as far
+  as they shift, and back when they do. Head Look holds the movement keys and the walk key for that, and the walking speed is
+  its own from its update to its next one. A finger on a movement key wins. A key that a script holds has no depth, so this mod
+  leaves the speed as it finds it, in that frame and in the one after. Otherwise the two would multiply, and the player would
+  stay that slow.
 - **The keys on the screen** show the head's lean as well: Head Look wraps `hall_keys_display.draw(depths, down, frame,
-  goes, s, ...)` and hands in a table of its own, with `lean_left` and `lean_right`, and for a step `left` or `right`: the
-  game's whole walking speed is at `s.walk_until`. The other depths come through its `__index`, so the display reads them
-  by name and never with `pairs`. What a key lacks goes by the keyboard's own depths, which come once more behind the dots.
+  goes, s, ...)` and hands in a table of its own, with `lean_left` and `lean_right`, and for as long as the player stands out
+  there after a step, `left` and `right`. All of a lean, or the longest step, is at `s.full`. The other depths come through
+  its `__index`, so the display reads them by name and never with `pairs`. What a key lacks goes by the keyboard's own
+  depths, which come once more behind the dots.
 - **Each works without the other, and with any version of it.** So neither relies on a function being there.
 
 `tools/test_head_look.py` plays all of that with a short stand-in, and with Head Look's real scripts if a clone of it lies

@@ -79,7 +79,8 @@ local function look()
         if W.log[i]:find("!", 1, true) then problem("an error", W.log[i]) end
     end
     seen_log = #W.log + 1
-    -- Head Look has its number for a step in place until its next update; and it is less where the game would run
+    -- Head Look has its number for a step in place until its next update, which the game's menu can delay; and it is less where the
+    -- game would run
     local steps = head_steps() and W.walk_accel > 0.29 / W.run * own.speed and W.walk_accel < own.speed
     if abs(W.walk_accel - own.speed) > 1e-6 and not steps then problem("the walking speed", W.walk_accel, own.speed) end
     for name, v in pairs(own.toggle) do
@@ -120,7 +121,7 @@ local function look()
     if W.speed > max(own.speed, 1) * W.run * W.sprint * 1.001 then problem("too fast", W.speed) end
 end
 function head_leans() return head and abs(head.tilt) >= 9 end
-function head_steps() return head and abs(head.shift) >= 4 end
+function head_steps() return head and head_look_step and head_look_step.moving() end
 local frame = W.frame
 function W.frame()
     frame()
@@ -306,9 +307,10 @@ class Player:
         if what == "speed":
             self.g.do("own.speed = %s db.actor:set_actor_walk_accel(own.speed)" % r.choice((11.5, 9.137, 14.21)))
         elif what == "stop":                                # a camera stops the player, and puts back what it found
+            speed = self.own("speed")                       # which can be Head Look's, for a step: that mod knows it again then
             self.g.do("saved, own.speed = db.actor:get_actor_walk_accel(), 0 db.actor:set_actor_walk_accel(0)")
             self.play_on()
-            self.g.do("own.speed = saved db.actor:set_actor_walk_accel(saved)")
+            self.g.do("own.speed = %r db.actor:set_actor_walk_accel(saved)" % speed)
         elif what == "jump speed":
             self.g.do("own.jump = %s db.actor:set_actor_jump_speed(own.jump)" % r.choice((6.85, 5, 8)))
         elif what == "options":
@@ -377,7 +379,7 @@ class Player:
         w.dt = 17
         if self.head_look:
             g.do("head.tilt, head.shift = 0, 0")
-        self.pass_time(1200)
+        self.pass_time(2200 if self.head_look and self.steps else 1200)         # whoever was in the air has yet to step back
         if g.has("CROUCH"):                                 # a toggle that was left on is the player's to end
             if not self.own("toggle.g_crouch_toggle"):
                 self.fail("still crouched")

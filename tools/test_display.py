@@ -190,10 +190,10 @@ def the_jump_key():
 def the_real_speed():
     g = game()
     check("standing", speed(g) == "0.0 m/s", speed(g))
-    for d in (0.3, 1):
-        g.key("W", d).run(900)
-        check("at %s" % d, speed(g) == "%.1f m/s" % g.w.drift, speed(g), g.w.drift)
-    check("standing again", speed(g.key("W", 0).run(900)) == "0.0 m/s", speed(g))
+    for d, aside in ((0.3, 0), (1, 0), (1, 1)):                 # ahead, and across
+        g.key("W", d).key("D", aside).run(900)
+        check("at %s, %s" % (d, aside), speed(g) == "%.1f m/s" % g.w.drift, speed(g), g.w.drift)
+    check("standing again", speed(g.key("W", 0).key("D", 0).run(900)) == "0.0 m/s", speed(g))
 
 
 def on_every_screen():
@@ -354,6 +354,7 @@ MUTANTS = {
     "always the jump key": (V, "if part ~= \"jump\" or s.jump_on then", "if true then"),
     "never the jump key": (V, "if part ~= \"jump\" or s.jump_on then", "if part ~= \"jump\" then"),
     "the speed isn't measured": (F, "(s.show or s.keys or s.jump_on) and measure", "(s.show or s.jump_on) and measure"),
+    "only the way ahead counts": (F, "sqrt(pace.x ^ 2 + pace.z ^ 2), s, reader", "abs(pace.z), s, reader"),
     "the speed is behind the jump key": (V, "top + (3 + 3 * GAP) * side", "top + 2 * (1 + GAP) * side"),
     "as if every screen were square": (V, "side * (height * 1024) / (width * 768)", "side"),
     "over the edge": (V, "s.keys_x * (1024 - (3 + 2 * GAP) * across)", "s.keys_x * 1024"),
