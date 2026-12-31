@@ -244,6 +244,24 @@ def two_on_one_axis():
     check("not stuck if the first one was let go of meanwhile", ways(g) == "D", ways(g))
 
 
+def against_a_wall():
+    """Below 0.2 meters a second the engine takes the directions out of the player's state, whatever keys are down. They stay down."""
+    for order in ORDERS:
+        for name, make, go, stop in (("letters", typing, lambda g: press(g, "W", 0.35), lambda g: press(g, "W", 0)),
+                                     ("silent", silent, lambda g: press(g, "W", 0.35), lambda g: press(g, "W", 0)),
+                                     ("stick", stick, lambda g: push(g, 0, 0.45, 0), lambda g: push(g, 0, 0, 0))):
+            g = go(make(setup=order, scripts={"listener": LISTEN})).run(400)
+            check(name + ": walks", ways(g) == "W", ways(g))
+            g.do("W.wall = true").run(500)
+            check(name + ": gets nowhere", ways(g) == "" and g.w.drift == 0, ways(g), g.w.drift)
+            g.do("W.wall = false").run(100)
+            check(name + ": and on", ways(g) == "W", ways(g))
+            stop(g).run(300)
+            now = heard(g)
+            on = [i for i, f in enumerate(now) if "W" in f]
+            check(name + ": one press, held in every frame, let go of once", [sum(f.count(x) for f in now) for x in ("+W", "-W?")] == [1, 1] and on == list(range(on[0], on[0] + len(on))), now)
+
+
 def round_the_stick():
     """The game walks in eight directions. Each of the four counts up to 65 degrees beside it, so there are two of them about
     halfway between, and it is as fast there."""
@@ -593,7 +611,7 @@ def few_looks():
     check("walks in the next frame, as with a letter", first == 0, first)
 
 
-TESTS = [does_what_letters_do, in_any_order, jumps, what_others_hear, only_if_asked, two_on_one_axis, round_the_stick, no_flicker_between_two_ways,
+TESTS = [does_what_letters_do, in_any_order, jumps, what_others_hear, only_if_asked, two_on_one_axis, against_a_wall, round_the_stick, no_flicker_between_two_ways,
          as_far_as_it_is_pushed, the_rest_of_a_controller, beside_a_real_keyboard, when_the_game_stops, crouched_when_the_game_stops, the_games_own_numbers, in_a_car,
          another_controller, unplugged, new_options,
          the_end, an_error_stays_here, an_error_of_another_mod, without_the_games_help, what_the_picture_says, few_looks]
@@ -604,6 +622,7 @@ MUTANTS = {
     "a jump key without a depth winds up on trust": (F, " or reader and not reader.presses and leap.plain ~= dik", " or reader and leap.plain ~= dik"),
     "nobody vouches for its keys": (F, "                vouch()\n", ""),
     "it vouches for every key": (F, "if typed[dik] then return 1 end", "if next(typed) then return 1 end"),
+    "lets go at a wall": (F, "presses and depths[part] or 0, typing[part]", "presses and (i > 4 or not typing[part] or level.actor_moving_state() % 16 > 0) and depths[part] or 0, typing[part]"),
     "it vouches from the start": (F, "local function plan_strokes()\n", "local function plan_strokes()\n    vouch()\n"),
     "a real key isn't noticed": (F, "if dik and by_letter(dik) then", "if false then"),
     "pressed beside a real key": (F, " and not typed[dik] and not by_letter(dik) then", " and not typed[dik] then"),

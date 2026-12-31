@@ -10,7 +10,8 @@ https://github.com/user-attachments/assets/e6ce910f-421c-4f2d-8d59-68cba8057c93
 wind-up jump work, and slow steps reach stalkers and dogs from less far. Other keyboards haven't been tried yet, so
 please say how yours does.
 
-What is marked *0.4.0* is in the files here, but in no release and not tried in the game yet.
+What is marked *0.4.0* is in the files here, but in no release yet. A script has tried it in the game; nobody has with a
+real controller yet.
 
 ## What it does
 
@@ -77,7 +78,8 @@ it, **fn + P + Z** back to profile 1.
 ### If your keyboard stops typing
 
 *0.4.0.* Some keyboards send no letters while they act as a controller. Then the mod can press the game's keys for you:
-in its options, under **Xbox controller mode**, set **Device** to **Keyboard that doesn't type**.
+in its options, under **Xbox controller mode**, set **Device** to **Keyboard that doesn't type**. Nobody has tried it with such
+a keyboard yet, so please say how it goes.
 
 Without the letters the mod can't see which key is on which control. So use the layout above, or choose your own controls
 on that page. The jump key always has to be chosen there, unless it still types. A press counts from a tenth of the way

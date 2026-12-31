@@ -2,7 +2,10 @@
 
 ## 0.4.0 — in development
 
-Not tried in the game yet, on a keyboard or a controller.
+Tried in GAMMA, on Immersive Bodycam's engine, by a script that stood in for the keyboard and the controller. A keyboard that
+doesn't type and a stick moved the player just as typed keys did: speeds within one percent, leans within half a degree, the
+same crouches and jumps, and nothing stuck after a pause, the inventory or the game's menu. Not tried yet: a real
+controller, a real keyboard that doesn't type, and either on the normal Modded Exes.
 
 - **For keyboards that stop typing** while they act as a controller: choose **Keyboard that doesn't type** under **Device**
   in the options, and the mod presses the game's keys for you. Until now such a keyboard only filled the keys on the screen.

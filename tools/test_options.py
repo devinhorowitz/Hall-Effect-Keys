@@ -119,8 +119,8 @@ def in_the_log():
     first, last = got[0], got[-1]
     check("the keys", 29 <= last[0] <= 30 and last[1:8] == [0] * 7, last)
     near("the speed asked for", last[8], 100 * g.speed / RUN, 0.05)
-    near("the speed measured", last[10], g.speed * 0.2)
-    check("the first line looks back 200 ms, not to the last time", first[10] > 0.2, first)
+    near("the speed measured", last[10], g.w.drift)
+    check("the first line looks back 200 ms, not to the last time", first[10] > 0.1 * last[10], first)
     check("walking", int(last[13]) == 1 + 32 and last[14] == WALK, last)
     near("as loud as it is fast", last[15], 100 * g.speed / WALK)
     near("the eyes", last[12], 100 * STAND, 0.01)

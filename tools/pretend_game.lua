@@ -24,6 +24,7 @@ W = {
     look = 1, box = 0, boxes = {}, eyes = nil, lean = 0, speed = 0,
     zoom = false, tired = false, ladder = false, ceiling = nil,
     air = false, dead = false,                              -- a test holds the player in the air, or kills them
+    wall = false,                                           -- or stands them against something, so they get nowhere
     jump_speed = 6.85, y = 0, rise = 0, landed = false,     -- how high above the ground, and how fast upward
     jump_time = 0, jump_used = false, fall_time = 0.2, land_time = 0,       -- m_fJumpTime, m_bJumpKeyPressed, ...
     x = 3, z = 4, drift = 0, pitch = 0,                              -- where the player stands; how far they look up
@@ -150,6 +151,8 @@ local function validate()                                   -- g_cl_ValidateMSta
         W.real = without(W.real, FALL + JUMP)
     end
     if not has(W.wish, JUMP) then W.jump_used = false end
+    -- who hardly moves has no direction, whatever keys are down: against something, or when creeping
+    if W.drift < 0.2 and not has(W.real, JUMP + FALL + LANDING) then W.real = without(W.real, MOVE) end
     if not in_air() and has(W.real, JUMP) and 0.3 - W.jump_time > 0.1 then
         W.real, W.jump_time = without(W.real, JUMP), 0.3
     end
@@ -183,7 +186,7 @@ local function update()                                     -- shedule_Update
     check_controls(W.wish)
     W.tilt = (has(W.real, LLOOK) and -45 or has(W.real, RLOOK) and 45 or 0) * W.look
     W.lean = W.lean + (W.tilt - W.lean) * math.min(1, 0.008 * W.dt)
-    if not in_air() then W.drift = W.speed * 0.2 end        -- meters a second; the 0.2 is made up
+    if not in_air() then W.drift = W.wall and 0 or W.speed * 0.0935 end         -- meters a second, as measured in the game
     W.x, W.z = W.x + W.drift * W.dt / 1000 * 0.6, W.z + W.drift * W.dt / 1000 * 0.8
     fly()
     validate()

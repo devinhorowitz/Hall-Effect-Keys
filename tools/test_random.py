@@ -81,7 +81,7 @@ local function look()
     seen_log = #W.log + 1
     if abs(W.walk_accel - own.speed) > 1e-6 then problem("the walking speed", W.walk_accel, own.speed) end
     for name, v in pairs(own.toggle) do
-        -- a pause right after a script's press of the key comes before the update that gives the setting back; the game's menu does that itself
+        -- a pause right after a script's press of a key comes before the update that gives the setting back; the game's menu does that itself
         if W.toggle[name] ~= v and not (W.paused and W.now - pressed_at < 2 * W.dt) then problem("the player's setting", name, W.toggle[name]) end
     end
     local loud, moves = hall_keys.loudness(), down("kFWD", "kBACK", "kL_STRAFE", "kR_STRAFE")
@@ -254,6 +254,11 @@ class Player:
         self.play_on()
         self.w.ceiling = None
 
+    def wall(self):
+        self.w.wall = True
+        self.play_on()
+        self.w.wall = False
+
     def level_head(self):
         """Head Look's first release has no way to give the lean's number back for a press that nobody heard of."""
         if self.head_look and self.first:
@@ -300,7 +305,7 @@ class Player:
         elif what == "options":
             self.g.do("W.send('on_option_change')")
         elif what == "press":
-            self.g.do("local dik = bind_to_dik(key_bindings.%s) level.press_action(dik) level.release_action(dik)" % r.choice(("kUSE", "kSPRINT_TOGGLE", "kFWD")))
+            self.g.do("pressed_at = W.now local dik = bind_to_dik(key_bindings.%s) level.press_action(dik) level.release_action(dik)" % r.choice(("kUSE", "kSPRINT_TOGGLE", "kFWD")))
         elif what == "crouch" and self.own("toggle.g_crouch_toggle"):
             self.g.do("pressed_at = W.now local dik = bind_to_dik(key_bindings.kCROUCH) level.press_action(dik) level.release_action(dik)")
         elif what == "crouch":
@@ -345,7 +350,7 @@ class Player:
         self.w.dt = self.r.choice((4, 7, 17, 17, 33, 120))
 
     ACTIONS = [press] * 10 + [tap] * 6 + [lift] * 5 + [head] * 4 + [other_key] * 3 + [state] * 4 + [another_mod] * 3 + [option] * 2 + [
-        climbing, ceiling, main_menu, focus, nobody_listens, keyboard, slow]
+        climbing, ceiling, wall, main_menu, focus, nobody_listens, keyboard, slow]
 
     # ------------------------------------------------------------------ what must hold in the end
 
