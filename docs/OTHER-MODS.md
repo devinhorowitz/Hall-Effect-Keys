@@ -94,9 +94,9 @@ the same number, so the two have agreed on this:
   its next one. A finger on a movement key wins. A key that a script holds has no depth, so this mod leaves the speed as it
   finds it, in that frame and in the one after. Otherwise the two would multiply, and the player would stay that slow.
 - **The keys on the screen** show the head's lean as well: Head Look wraps `hall_keys_display.draw(depths, down, frame,
-  goes, s, ...)` and hands in a table of its own, with `lean_left` and `lean_right`. The other depths come through its
-  `__index`, so the display reads them by name and never with `pairs`. What a key lacks goes by the keyboard's own
-  depths, which come once more behind the dots.
+  goes, s, ...)` and hands in a table of its own, with `lean_left` and `lean_right`, and for a step `left` or `right`: the
+  game's whole walking speed is at `s.walk_until`. The other depths come through its `__index`, so the display reads them
+  by name and never with `pairs`. What a key lacks goes by the keyboard's own depths, which come once more behind the dots.
 - **Each works without the other, and with any version of it.** So neither relies on a function being there.
 
 `tools/test_head_look.py` plays all of that with a short stand-in, and with Head Look's real scripts if a clone of it lies

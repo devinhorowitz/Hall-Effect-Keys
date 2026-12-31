@@ -59,15 +59,18 @@ for line, instead in (("function wish() return asked * share end\n", ""), ("    
     assert FIRST.count(line) == 1
     FIRST = FIRST.replace(line, instead)
 
-# and head_look_compat.script: the picture shows the head's lean as the key's depth
+# and head_look_compat.script: the picture shows the head's lean, and the body's step, as the key's depth
 COMPAT = """
 function leans_itself() return false end
 function show_leans()
     local draw = hall_keys_display.draw
     hall_keys_display.draw = function(depths, down, frame, goes, s, ...)
-        local lean = head_look_lean.leaning()
-        if lean ~= 0 then
-            depths = setmetatable({ lean_left = math.max(0, -lean) * s.full, lean_right = math.max(0, lean) * s.full }, { __index = depths })
+        local lean, step = head_look_lean.leaning(), head_look_step and head_look_step.stepping() or 0
+        if lean ~= 0 or step ~= 0 then
+            local shown = setmetatable({}, { __index = depths })
+            if lean ~= 0 then shown.lean_left, shown.lean_right = math.max(0, -lean) * s.full, math.max(0, lean) * s.full end
+            if step ~= 0 then shown[step < 0 and "left" or "right"] = math.abs(step) * s.walk_until end
+            depths = shown
         end
         return draw(depths, down, frame, goes, s, ...)
     end
@@ -77,14 +80,14 @@ end
 # and head_look_step.script, from 0.4.0 on: who shifts their body steps to the side, by the game's own strafing and at a speed
 # that is set for the frame
 STEP = """
-local going, base, mine = 0, nil, nil
+local going, share, base, mine = 0, 0, nil, nil
 function restore(actor)
     if mine and math.abs(actor:get_actor_walk_accel() - mine) < 0.001 then actor:set_actor_walk_accel(base) end
     base, mine = nil, nil
 end
 function let_go() going = 0 end
 function pressed(dik) end
-function stepping() return going end
+function stepping() return going * share end
 local function by_hand()
     for _, name in ipairs({ "kFWD", "kBACK", "kL_STRAFE", "kR_STRAFE" }) do
         if key_state(bind_to_dik(key_bindings[name])) == 1 then return true end
@@ -98,7 +101,8 @@ function follow(actor, shift, start, full, fastest)
     local slow, key = bit_and(state, 16 + 24576) ~= 0 or axr_main.weapon_is_zoomed, bind_to_dik(key_bindings.kACCEL)
     if slow or key == 0 or get_console_cmd(1, "g_walk_toggle") then key = nil end
     local runs = not (slow or key) and bit_and(state, 32) == 0
-    base, mine = speed, speed * fastest * (0.3 + 0.7 * math.min(1, (by - 0.7 * start) / (full - 0.7 * start))) / (runs and actor:get_actor_run_coef() or 1)
+    share = fastest * (0.3 + 0.7 * math.min(1, (by - 0.7 * start) / (full - 0.7 * start)))
+    base, mine = speed, speed * share / (runs and actor:get_actor_run_coef() or 1)
     actor:set_actor_walk_accel(mine)
     if key then level.hold_action(key) end
     level.hold_action(bind_to_dik(way < 0 and key_bindings.kL_STRAFE or key_bindings.kR_STRAFE))
@@ -157,7 +161,8 @@ class Both(Game):
     def __init__(self, version, name="head_look", setup="", options=None, types=True):
         self.what, theirs = version
         self.what += "" if types else ", keys pressed by this mod"
-        self.name, self.knows, self.steps = name, "function wish()" in theirs["head_look_lean"], "head_look_step" in theirs
+        self.name, self.knows = name, "function wish()" in theirs["head_look_lean"]
+        self.steps, self.shows_steps = "head_look_step" in theirs, "head_look_step.stepping" in theirs["head_look_compat"]
         more = {} if types else {"xinput/device": "silent", "xinput/crouch": "rs_down", "xinput/jump": "rs_up"}
         super().__init__(setup="W.look, W.types = %s, %s W.where.Ctrl = 'rs_down' W.where.Space = 'rs_up' " % (OWN, str(types).lower()) + setup,
                          options={**more, **(options or {})}, scripts={**theirs, name: MAIN})
@@ -319,6 +324,14 @@ def on_the_screen():
         check("nor now", above(g) == "", above(g))
         g.key("Q", 0).run(300).rest()
         check("at rest", keys(g)["Q"]["at"] == 0 and not keys(g)["Q"]["lit"])
+        if g.steps and g.shows_steps:
+            for shift, key, other in ((10, "D", "A"), (-10, "A", "D")):
+                k = keys(g.body(shift).run(500))
+                check("a step shows as a press of its key", 0.1 < k[key]["at"] < 0.86 and k[key]["lit"] and k[other]["at"] == 0 and not k[other]["lit"], k[key], k[other])
+                check("nothing is missing", above(g) == "", above(g))
+                near("a finger on it: its own depth", keys(g.key(key, 0.7).run(1500))[key]["at"], 0.7, 0.011)
+                g.key(key, 0).run(300).rest()
+                check("at rest again", keys(g)[key]["at"] == 0 and not keys(g)[key]["lit"])
 
 
 def what_a_key_lacks():
